@@ -1,7 +1,7 @@
 {
   "name": "modu-night-ride",
   "version": "0.1.0",
-  "description": "魔都夜行：以上海外滩和陆家嘴为舞台的 3D 开放世界网页游戏原型",
+  "description": "我在魔都送外卖：以上海外滩和陆家嘴为舞台的 3D 开放世界网页游戏原型",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

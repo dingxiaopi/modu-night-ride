@@ -293,12 +293,12 @@ function snap() {
   c.width = src.width; c.height = src.height; g.drawImage(src, 0, 0);
   const k = c.height / 900, d = new Date(), two = (n: number) => String(n).padStart(2, '0');
   g.fillStyle = '#fffc'; g.shadowColor = '#000'; g.shadowBlur = 5 * k;
-  g.font = `600 ${22 * k}px "PingFang SC", "Microsoft YaHei", sans-serif`; g.fillText('魔都夜行', 26 * k, c.height - 24 * k);
+  g.font = `600 ${22 * k}px "PingFang SC", "Microsoft YaHei", sans-serif`; g.fillText('我在魔都送外卖', 26 * k, c.height - 24 * k);
   g.font = `${11 * k}px "PingFang SC", "Microsoft YaHei", sans-serif`; g.textAlign = 'right'; g.fillText($('credit').textContent!, c.width - 26 * k, c.height - 24 * k);
   c.toBlob((b) => {
     if (!b) return;
     const a = document.createElement('a'); a.href = URL.createObjectURL(b);
-    a.download = `魔都夜行-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.jpg`;
+    a.download = `我在魔都送外卖-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.jpg`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }, 'image/jpeg', 0.94);
   document.body.classList.remove('flash'); void document.body.offsetWidth; document.body.classList.add('flash');
@@ -323,11 +323,11 @@ function horn() {
 // ---- messages and crime
 let msgUntil = 0;
 // ---- light show: four minutes on the hour and half hour by the real clock, or on demand with L
-let showUntil = -1, showSkip = -1, showWas = false;
+let showUntil = -1, showSkip = -1, showWas = false, showForced: boolean | null = null;
 const slotNow = () => Math.floor(Date.now() / 1800000), showing = () => time.value < showUntil || (Date.now() % 1800000 < 240000 && showSkip !== slotNow());
 const beams = scene.getObjectByName('beams');
 function updateShow(dt: number) {
-  const on = params.has('show') || (showing() && !shot);
+  const on = showForced ?? (params.has('show') || (showing() && !shot));
   if (on && !showWas && playing) say('陆家嘴灯光秀开始了，去江边看看吧', 5);
   showWas = on;
   show.value = clamp(show.value + (on ? dt : -dt) / 3, 0, 1);
@@ -895,15 +895,14 @@ function step(dt: number) {
   }
 }
 let last = performance.now(), frames = 0, fpsAt = last;
-let slow = 0;
-function frame(now: number) {
-  const dt = clamp((now - last) / 1000, 0, 0.05); // the first frame can be stamped before `last`
-  last = now;
+let slow = 0, held = false;
+/** Advance and draw one frame, from a fixed `view` (x, y, z, target) if given. */
+function tick(dt: number, view = shot) {
   step(dt);
-  if (shot) { camera.position.set(shot[0], shot[1], shot[2]); camera.lookAt(shot[3], shot[4], shot[5]); }
+  if (view) { camera.position.set(view[0], view[1], view[2]); camera.lookAt(view[3], view[4], view[5]); }
   else if (photo) flyCamera(photo, dt);
   else updateCamera(dt);
-  const eye = shot || photo ? camera.position : me();
+  const eye = view || photo ? camera.position : me();
   updateLights(eye.x, eye.z);
   street.update(eye.x, eye.z, dt);
   river(dt);
@@ -921,6 +920,12 @@ function frame(now: number) {
   }
   composer.render();
   if (photo?.snap) { photo.snap = false; snap(); }
+}
+function frame(now: number) {
+  if (held) return; // scripts/film drives the clock itself
+  const dt = clamp((now - last) / 1000, 0.001, 0.05); // the first frame can be stamped at or before `last`; zero would divide the vehicle tilt into NaN
+  last = now;
+  tick(dt);
   frames++;
   if (now - fpsAt > 1000) {
     const fps = (frames * 1000) / (now - fpsAt);
@@ -937,7 +942,7 @@ if (params.has('play') || shot) { playing = !shot; $('intro').remove(); }
 if (shot) beacon.visible = false;
 if (shot) document.body.classList.add('shot');
 if (import.meta.env.DEV) {
-  Object.assign(window, { game: { player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, toggleCar, crime, renderer, camera, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
+  Object.assign(window, { game: { player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
     get state() { return { x: me().x, z: me().z, h: me().h, v: player.car?.v ?? 0, wanted, money, portalArmed, cops: cars.filter((c) => c.driver === 'cop').length }; } } });
 }
 requestAnimationFrame(frame);
