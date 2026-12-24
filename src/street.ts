@@ -10,8 +10,13 @@ const CYCLE = 26;
 /** 0 green, 1 amber, 2 red */
 export const signalState = (s: Signal) => { const u = (time.value / CYCLE + s.phase) % 1; return u < 0.4 ? 0 : u < 0.47 ? 1 : 2; };
 
+/** Zebra across one arm of a junction: centre, unit vector along the road, half the road width. */
+export interface Crossing { x: number; z: number; ux: number; uz: number; half: number; phase: number }
+/** Seconds of red left for the traffic on this arm, 0 while it may drive: the time people have to cross. */
+export const walkLeft = (c: Crossing) => { const u = (time.value / CYCLE + c.phase) % 1; return u < 0.47 ? 0 : (1 - u) * CYCLE; };
+
 export interface Street {
-  lamps: P2[]; signals: Signal[];
+  lamps: P2[]; signals: Signal[]; crossings: Crossing[];
   /** Spots along the balustrade where people stop to look at the river; `h` faces the water. */
   views: { x: number; z: number; h: number }[]; zebra: THREE.BufferGeometry; stops: THREE.BufferGeometry;
   /** Per-frame detail switching and toppling props. */
@@ -235,7 +240,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     a.e.push({ to: String(w.p[i]), w: w.w, out: true, in: !w.o, n: w.n });
     b.e.push({ to: String(w.p[i - 1]), w: w.w, out: !w.o, in: true, n: w.n });
   }
-  const signals: Signal[] = [], clusters: { x: number; z: number; ux: number; uz: number; ph: number }[] = [], poles: Item[] = [], heads: { x: number; z: number; r: number; ph: number }[] = [];
+  const signals: Signal[] = [], crossings: Crossing[] = [], clusters: { x: number; z: number; ux: number; uz: number; ph: number }[] = [], poles: Item[] = [], heads: { x: number; z: number; r: number; ph: number }[] = [];
   const zp: number[] = [], zu: number[] = [], sp: number[] = [], names: { x: number; z: number; r: number; n: string }[] = [];
   const quad = (pos: number[], uv: number[] | null, c: P2, u: P2, half: number, len: number, from = -half) => {
     const n: P2 = [-u[1], u[0]], at = (s: number, l: number): P2 => [c[0] + n[0] * s + u[0] * l, c[1] + n[1] * s + u[1] * l];
@@ -260,12 +265,13 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
       }
       if (!at || room < back + 24) continue;
       if (!cl) { cl = { x: j.p[0], z: j.p[1], ux: u[0], uz: u[1], ph: rnd(clusters.length + 5) }; clusters.push(cl); }
-      const half = arm.w / 2;
+      const half = arm.w / 2, phase = (cl.ph + (Math.abs(u[0] * cl.ux + u[1] * cl.uz) > 0.707 ? 0 : 0.5)) % 1;
       quad(zp, zu, at, u, half - 0.2, 3.6);
+      crossings.push({ x: at[0] + u[0] * 1.8, z: at[1] + u[1] * 1.8, ux: u[0], uz: u[1], half, phase });
       const right: P2 = [u[1], -u[0]]; // right-hand kerb for traffic heading in (-u)
       const kerb: P2 = [at[0] + u[0] * 4.6 + right[0] * (half + 0.95), at[1] + u[1] * 4.6 + right[1] * (half + 0.95)];
       if (arm.in) {
-        const line: P2 = [at[0] + u[0] * 4.8, at[1] + u[1] * 4.8], phase = (cl.ph + (Math.abs(u[0] * cl.ux + u[1] * cl.uz) > 0.707 ? 0 : 0.5)) % 1;
+        const line: P2 = [at[0] + u[0] * 4.8, at[1] + u[1] * 4.8];
         quad(sp, null, line, u, arm.out ? 0 : half - 0.2, 0.35, -(half - 0.2));
         signals.push({ x: line[0], z: line[1], ux: -u[0], uz: -u[1], half, phase });
         if (free(kerb[0], kerb[1], 0.3)) { const r = Math.atan2(u[0], u[1]); poles.push({ x: kerb[0], z: kerb[1], r: r + Math.PI }); heads.push({ x: kerb[0], z: kerb[1], r, ph: phase }); }
@@ -456,7 +462,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   buildBridges(map.elevated, scene, (x, z) => !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.6), place);
 
   return {
-    lamps, signals, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),
+    lamps, signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),
     update(x, z, dt) {
       for (const b of blocks) { const d = Math.hypot(b.x - x, b.z - z) - 60, near = d < b.d0 && d < b.d1; if (b.near) b.near.visible = near; if (b.far) b.far.visible = !near && d < b.d1; }
       for (let i = falling.length - 1; i >= 0; i--) {

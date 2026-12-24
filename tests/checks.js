@@ -37,6 +37,33 @@ export function traffic() {
   return out;
 }
 
+/** 3 simulated minutes at a few busy junctions: people must wait for red traffic, cross, and never get stuck. */
+export function crossings() {
+  const g = G(), { walkLeft } = g, all = g.street.crossings, out = [];
+  for (const f of [0.1, 0.35, 0.6, 0.85]) {
+    const at = all[Math.floor(all.length * f)], was = new Map();
+    g.player.x = at.x + at.ux * 9; g.player.z = at.z + at.uz * 9;
+    let crossed = 0, late = 0, againstLight = 0, maxWait = 0, stepped = 0;
+    for (let i = 0; i < 2700; i++) {
+      g.step(1 / 60);
+      for (const p of g.peds) {
+        const q = p.cross, w = was.get(p);
+        if (q) maxWait = Math.max(maxWait, q.wait);
+        if (w && !q && !p.panic && !p.down) { crossed++; if (!walkLeft(w)) late++; }
+        if (q?.go) was.set(p, q.c); else was.delete(p);
+        // on a zebra while its traffic has green, without having set off legally
+        if (p.panic || p.down || p.still !== null || q?.go) continue;
+        for (const c of all) {
+          const dx = p.x - c.x, dz = p.z - c.z;
+          if (Math.abs(dx * c.ux + dz * c.uz) < 1.8 && Math.abs(dz * c.ux - dx * c.uz) < c.half - 0.5) { stepped++; if (!walkLeft(c)) againstLight++; }
+        }
+      }
+    }
+    out.push({ x: Math.round(at.x), z: Math.round(at.z), crossed, late, maxWait: +maxWait.toFixed(1), stepped, againstLight, nan: g.peds.filter((p) => !Number.isFinite(p.x)).length });
+  }
+  return { widest: Math.max(...all.map((c) => c.half * 2)), count: all.length, out };
+}
+
 /** Lamp posts must push a vehicle-sized circle away. */
 export function posts() {
   const st = G().street, lamps = st.lamps.slice(0, 300);

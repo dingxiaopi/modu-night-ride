@@ -4,10 +4,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildCity, FOG, FOG_DENSITY, GROUND_LAYER, time } from './city';
-import { Graph, type CityMap, type P2 } from './nav';
+import { Graph, segDist, type CityMap, type P2 } from './nav';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
-import { signalState } from './street';
+import { signalState, walkLeft, type Crossing } from './street';
 import { loadPeople, makeCar, makePerson, SPECS, type CarKind } from './models';
 import './style.css';
 
@@ -97,7 +97,9 @@ interface Car {
   kind: CarKind; x: number; z: number; h: number; v: number; hp: number; driver: 'none' | 'ai' | 'cop' | 'player';
   group: THREE.Group; siren: THREE.Mesh[]; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number;
 }
-interface Ped { x: number; z: number; h: number; way: P2[]; i: number; dir: number; speed: number; panic: number; down: number; side: number; phase: number; tourist: boolean; still: number | null; m: ReturnType<typeof makePerson> }
+/** Where a pedestrian is heading: vertex `i` of `way`, walked in direction `dir`, `side` metres off the line. */
+interface Route { way: P2[]; i: number; dir: number; side: number }
+interface Ped extends Route { jam: number; x: number; z: number; h: number; speed: number; panic: number; down: number; cross: { c: Crossing; sign: number; l: number; go: boolean; wait: number; then: Route } | null; phase: number; tourist: boolean; still: number | null; m: ReturnType<typeof makePerson> }
 const cars: Car[] = [], peds: Ped[] = [];
 
 function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver']) {
@@ -149,8 +151,53 @@ const wet = (x: number, z: number) => map.water.some((r) => {
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < ((r[j][0] - r[i][0]) * (z - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
   return c;
 });
+const onRoad = (x: number, z: number) => map.roads.some((r) => r.w >= 7 && r.p.some((b, i) => i > 0 && segDist(x, z, r.p[i - 1], b) < r.w / 2));
+const waysAt = new Map<string, typeof pedWays>();
+for (const w of pedWays) for (const q of w.p) { const k = String(q), l = waysAt.get(k); if (l) l.push(w); else waysAt.set(k, [w]); }
+/** Next vertex; at the end of a way carry on along the street that continues it. Null at a dead end. */
+function onward(r: Route): Route | null {
+  if (r.way[r.i + r.dir]) return { ...r, i: r.i + r.dir };
+  const e = r.way[r.i], a = r.way[r.i - r.dir], l = Math.hypot(e[0] - a[0], e[1] - a[1]) || 1;
+  let best: Route | null = null, most = 0.5;
+  for (const w of waysAt.get(String(e)) ?? []) {
+    if (w.p === r.way) continue;
+    const k = w.p.findIndex((q) => q[0] === e[0] && q[1] === e[1]);
+    for (const dir of [1, -1]) {
+      const b = w.p[k + dir];
+      if (!b) continue;
+      const dot = ((b[0] - e[0]) * (e[0] - a[0]) + (b[1] - e[1]) * (e[1] - a[1])) / (l * (Math.hypot(b[0] - e[0], b[1] - e[1]) || 1));
+      if (dot > most) { most = dot; best = { way: w.p, i: k + dir, dir, side: Math.sign(r.side * r.dir) * dir * w.o }; }
+    }
+  }
+  return best;
+}
+function pedTarget(r: Route): P2 {
+  const a = r.way[r.i - r.dir], b = r.way[r.i], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, side = r.side * r.dir;
+  const nx = (-(b[1] - a[1]) / l) * side, nz = ((b[0] - a[0]) / l) * side;
+  return wet(b[0] + nx, b[1] + nz) ? [b[0] - nx, b[1] - nz] : [b[0] + nx, b[1] + nz]; // keep to the landward side of the path
+}
+const turnBack = (p: Route) => { p.dir *= -1; p.i += p.dir; };
+/** Reaching a kerb with a zebra ahead: plan the crossing, or turn back if the walk does not continue beyond it. */
+function meetCrossing(p: Ped, tx: number, tz: number) {
+  const d = Math.hypot(tx - p.x, tz - p.z) || 1, stand = 0.5 + (Math.abs(p.phase) % 1) * 1.1; // people do not all stop on one spot
+  for (const c of street.crossings) {
+    const dx = p.x - c.x, dz = p.z - c.z;
+    if (Math.abs(dx) > 24 || Math.abs(dz) > 24) continue;
+    const l = dx * c.ux + dz * c.uz, s = dz * c.ux - dx * c.uz, toward = ((tz - p.z) * c.ux - (tx - p.x) * c.uz) / d, sign = Math.sign(toward);
+    if (Math.abs(toward) < 0.6 || Math.abs(l) > 5.5 || s * sign > -c.half || s * sign < -c.half - stand) continue;
+    let then: Route | null = { way: p.way, i: p.i, dir: p.dir, side: p.side };
+    for (let k = 0; then && k < 8; k++) {
+      const [x, z] = pedTarget(then);
+      if (((z - c.z) * c.ux - (x - c.x) * c.uz) * sign > c.half) break;
+      then = k < 7 ? onward(then) : null;
+    }
+    if (then) p.cross = { c, sign, l: clamp(l, -1.3, 1.3), go: false, wait: 0, then };
+    else turnBack(p);
+    return;
+  }
+}
 function placePed(p: Ped, min: number, max: number) {
-  p.still = null;
+  p.still = p.cross = null;
   if (p.tourist) for (let k = 0; k < 60; k++) { // sightseers line the balustrade when the river is close
     const v = street.views[Math.floor(Math.random() * street.views.length)], d = Math.hypot(v.x - me().x, v.z - me().z);
     if (d < min * 0.4 || d > max || peds.some((o) => o !== p && o.still !== null && Math.hypot(o.x - v.x, o.z - v.z) < 1.2)) continue;
@@ -160,14 +207,15 @@ function placePed(p: Ped, min: number, max: number) {
   }
   for (let k = 0; k < 200; k++) {
     const w = pedWays[Math.floor(Math.random() * pedWays.length)], i = Math.floor(Math.random() * (w.p.length - 1));
-    const [x, z] = w.p[i], d = Math.hypot(x - me().x, z - me().z);
-    if (d < min || d > max || wet(x, z) || wet(x + w.o, z)) continue;
-    Object.assign(p, { x: x + w.o, z, way: w.p, i: i + 1, dir: 1, side: Math.random() < 0.5 ? w.o : -w.o, panic: 0, down: 0 });
+    const [a, b] = [w.p[i], w.p[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = Math.random(), side = Math.random() < 0.5 ? w.o : -w.o;
+    const x = a[0] + (b[0] - a[0]) * t - ((b[1] - a[1]) / l) * side, z = a[1] + (b[1] - a[1]) * t + ((b[0] - a[0]) / l) * side, d = Math.hypot(x - me().x, z - me().z);
+    if (d < min || d > max || wet(x, z) || onRoad(x, z)) continue;
+    Object.assign(p, { x, z, way: w.p, i: i + 1, dir: 1, side, panic: 0, down: 0 });
     return;
   }
 }
 for (let i = 0; i < PEDS; i++) {
-  const p: Ped = { tourist: i % 4 === 0, still: null, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 0, dir: 1, speed: rnd(1.1, 1.7), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m: makePerson('civilian') };
+  const p: Ped = { tourist: i % 4 === 0, still: null, cross: null, jam: 0, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 1, dir: 1, speed: rnd(1.1, 1.7), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m: makePerson('civilian') };
   scene.add(p.m.group);
   peds.push(p);
   placePed(p, 5, 170);
@@ -455,25 +503,43 @@ function updatePed(p: Ped, dt: number) {
   let sp = p.speed;
   if (p.panic) {
     sp = 4.6;
+    p.cross = null;
     const away = Math.atan2(p.x - me().x, p.z - me().z);
     p.h += wrap(away - p.h) * Math.min(1, dt * 6);
   } else if (p.still !== null) {
     sp = 0;
     p.h += wrap(p.still + Math.sin(time.value * 0.13 + p.phase * 9) * 0.35 - p.h) * Math.min(1, dt);
-  } else {
-    const a = p.way[p.i - p.dir], b = p.way[p.i];
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, side = p.side * p.dir, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l;
-    let tx = b[0] + nx * side, tz = b[1] + nz * side;
-    if (wet(tx, tz)) { tx = b[0] - nx * side; tz = b[1] - nz * side; } // keep to the landward side of the path
-    if (Math.hypot(tx - p.x, tz - p.z) < 1.2) {
-      if (!p.way[p.i + p.dir]) p.dir *= -1;
-      p.i += p.dir;
+  } else if (p.cross) {
+    const { c, sign, l } = p.cross, left = walkLeft(c), s = ((p.z - c.z) * c.ux - (p.x - c.x) * c.uz) * sign, togo = c.half + 0.6 - s;
+    // set off only with time to reach the far kerb; very wide roads need the start of the phase
+    if (!p.cross.go && left > Math.min(togo / (p.speed * 1.3), 12.5)) p.cross.go = true;
+    if (p.cross.go) {
+      sp = clamp(togo / Math.max(left - 0.5, 0.1), p.speed, 3.2);
+      const e = s + 3, tx = c.x + c.ux * l - c.uz * sign * e, tz = c.z + c.uz * l + c.ux * sign * e;
+      p.h += wrap(Math.atan2(tx - p.x, tz - p.z) - p.h) * Math.min(1, dt * 5);
+      if (togo <= 0) { Object.assign(p, p.cross.then); p.cross = null; }
+    } else {
+      sp = 0;
+      p.cross.wait += dt;
+      p.h += wrap(Math.atan2(-c.uz * sign, c.ux * sign) + Math.sin(time.value * 0.4 + p.phase * 9) * 0.3 - p.h) * Math.min(1, dt * 3);
     }
+  } else {
+    const [tx, tz] = pedTarget(p);
+    if (Math.hypot(tx - p.x, tz - p.z) < 1.2) {
+      const next = onward(p);
+      if (next) Object.assign(p, next); else turnBack(p);
+    }
+    meetCrossing(p, tx, tz);
     p.h += wrap(Math.atan2(tx - p.x, tz - p.z) - p.h) * Math.min(1, dt * 5);
   }
+  const ox = p.x, oz = p.z;
   p.x += Math.sin(p.h) * sp * dt;
   p.z += Math.cos(p.h) * sp * dt;
   walls.resolve(p, 0.3);
+  if (sp && !p.panic) { // walking into a wall: go back the other way
+    p.jam = Math.hypot(p.x - ox, p.z - oz) < sp * dt * 0.35 ? p.jam + dt : Math.max(0, p.jam - dt * 0.5);
+    if (p.jam > 1.2) { p.jam = 0; p.cross = null; turnBack(p); }
+  }
   if (distMe(p) < 70 || (p.phase = -p.phase) > 0) p.m.move(sp, distMe(p) < 70 ? dt : dt * 2);
   p.m.group.rotation.set(0, p.h, 0);
   p.m.group.position.set(p.x, 0, p.z);
@@ -773,7 +839,7 @@ if (button) { button.disabled = false; button.textContent = '开始接单'; }
 if (params.has('play') || shot) { playing = !shot; $('intro').remove(); }
 if (shot) document.body.classList.add('shot');
 if (import.meta.env.DEV) {
-  Object.assign(window, { game: { player, cars, peds, officers, street, mission, graph, walls, keys, step, toggleCar, crime, renderer, camera, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
+  Object.assign(window, { game: { player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, toggleCar, crime, renderer, camera, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
     get state() { return { x: me().x, z: me().z, h: me().h, v: player.car?.v ?? 0, wanted, money, portalArmed, cops: cars.filter((c) => c.driver === 'cop').length }; } } });
 }
 requestAnimationFrame(frame);

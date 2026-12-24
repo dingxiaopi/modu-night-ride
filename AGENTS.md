@@ -39,7 +39,8 @@ npm run map                         # 重新生成 public/map.json
 - 建筑样式由顶点属性传给着色器，编号在 `src/city.ts` 的 `STYLE`；新增样式须同时改 `src/facade.glsl.ts`。
 - 街道设施用 `src/street.ts` 的 `place()` 摆放：按 120 m 分块实例化，`far`/`d0`/`d1` 控制近远模型和消失距离，`loose` 表示可撞飞，`dry` 表示不进倒影。它的矩阵已冻结，会动的物体不要放进去。
 - 贴地的面都放在 `GROUND_LAYER`，不写深度，靠 `renderOrder` 排序，以避免闪烁。
-- 红绿灯画面和车流共用 `city.ts` 的 `time`，不要另设时钟。
+- 斑马线数据在 `street.crossings`，行人用 `walkLeft()` 判断还剩几秒可过街。
+- 红绿灯画面、行人和车流共用 `city.ts` 的 `time`，不要另设时钟。
 - 新增第三方素材必须登记到 `THIRD_PARTY.md`。
 
 ## 踩过的坑
@@ -79,6 +80,7 @@ c.shaders();        // 应为 []
 await c.peds();     // wet 应为 0
 c.traffic();        // nan 应为 0，longStuck 一般 0–3
 c.posts();          // 应全部挡住
+c.crossings();      // late、nan 应为 0，maxWait 不超过 26；againstLight 含擦过斑马线边缘的路人，不必为 0
 await c.perf();     // 只用于同机新旧对比
 c.deliveries(6);    // 会移除行人；done 应全部为 true
 ```
