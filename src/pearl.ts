@@ -155,19 +155,41 @@ export function buildPearl(scene: THREE.Object3D) {
   scene.add(group);
 }
 
+/** A small hand-drawn world map (degrees east, north), white land on black. */
+const LANDS = [
+  [-168, 66, -156, 71, -125, 70, -95, 73, -82, 68, -94, 59, -80, 52, -78, 62, -64, 60, -56, 52, -66, 45, -75, 38, -81, 31, -80, 25, -84, 30, -97, 27, -97, 20, -88, 21, -84, 10, -78, 8, -86, 13, -105, 20, -112, 29, -124, 40, -124, 48, -135, 58, -152, 59, -165, 55],
+  [-78, 8, -62, 10, -50, 0, -35, -7, -39, -17, -48, -27, -58, -36, -66, -46, -69, -54, -74, -50, -72, -30, -70, -18, -81, -5],
+  [-46, 60, -22, 70, -20, 80, -45, 83, -68, 78, -54, 68],
+  [-9, 37, -9, 43, -1, 44, 2, 51, 8, 54, 10, 59, 5, 61, 14, 68, 26, 71, 42, 67, 60, 69, 75, 73, 105, 77, 140, 73, 178, 68, 178, 63, 162, 58, 156, 51, 160, 60, 142, 59, 135, 54, 141, 50, 131, 43, 128, 39, 129, 35, 126, 35, 125, 39, 118, 39, 122, 37, 119, 35, 122, 31, 117, 23, 108, 21, 109, 12, 105, 9, 100, 13, 103, 2, 98, 9, 97, 17, 90, 22, 80, 15, 78, 8, 73, 18, 67, 25, 57, 26, 50, 30, 56, 25, 59, 22, 45, 13, 35, 28, 36, 36, 27, 37, 23, 40, 22, 37, 13, 45, 18, 40, 15, 38, 8, 44, 0, 39],
+  [-6, 35, 10, 37, 20, 32, 33, 31, 43, 12, 51, 12, 40, -3, 40, -16, 33, -26, 26, -34, 18, -34, 12, -17, 9, 4, -8, 5, -17, 14, -16, 24],
+  [114, -22, 130, -12, 136, -12, 137, -17, 142, -11, 153, -26, 150, -37, 140, -38, 131, -32, 116, -35],
+  [130, 31, 136, 34, 141, 36, 142, 43, 145, 44, 140, 42, 139, 38, 132, 35], [95, 5, 105, -5, 114, -8, 106, -6, 104, -1], [109, 1, 117, 7, 118, 0, 114, -4], [131, -1, 141, -3, 150, -10, 138, -8], [-5, 50, 1, 51, -2, 57, -6, 58], [44, -25, 50, -15, 47, -25], [167, -46, 178, -38, 174, -41], [120, 18, 122, 18, 126, 7, 122, 11],
+];
+let world: THREE.Texture | null = null;
+function worldMap() {
+  if (world) return world;
+  const c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = 1024; c.height = 512;
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 512); g.fillStyle = g.strokeStyle = '#fff'; g.lineJoin = 'round'; g.lineWidth = 5;
+  for (const l of LANDS) { g.beginPath(); for (let i = 0; i < l.length; i += 2) g.lineTo(((l[i] + 180) / 360) * 1024, ((90 - l[i + 1]) / 180) * 512); g.closePath(); g.fill(); g.stroke(); }
+  g.fillRect(0, 490, 1024, 22); // Antarctica
+  world = new THREE.CanvasTexture(c); world.wrapS = THREE.RepeatWrapping; world.anisotropy = 4;
+  return world;
+}
+
 /** Convention-centre globes: a lit graticule with continents picked out in gold. */
 export function globe(scene: THREE.Object3D, x: number, z: number, r: number) {
   const m = new THREE.MeshStandardMaterial({ color: 0x10182c, roughness: 0.12, metalness: 0.5 });
   m.customProgramCacheKey = () => 'globe';
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.time = time;
+    sh.uniforms.time = time; sh.uniforms.tWorld = { value: worldMap() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = normal;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float time; varying vec3 vO; ${NOISE}`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D tWorld; uniform float time; varying vec3 vO; ${NOISE}`)
       .replace('#include <emissivemap_fragment>', `vec3 o = normalize(vO); float lat = asin(clamp(o.y, -1., 1.)), lon = atan(o.z, o.x);
         vec2 g = vec2(lon / 6.2832 * 48., lat / 3.1416 * 24.), f = abs(fract(g) - .5), w = vec2(min(length(fwidth(o)) * 7.6 / max(cos(lat), .08), 1.), fwidth(g.y)); vec2 id = floor(g);
         float ln = max(smoothstep(.47 - w.x, .48, f.x), smoothstep(.47 - w.y, .48, f.y)) * (1. - smoothstep(.3, 1., max(w.x, w.y)));
-        vec3 e = vec3(cos((id.y + .5) / 24. * 3.1416) * vec2(cos((id.x + .5) / 48. * 6.2832), sin((id.x + .5) / 48. * 6.2832)), sin((id.y + .5) / 24. * 3.1416)) * 2.3; float land = smoothstep(.5, .54, pn(e.xz + 3.7) * .4 + pn(e.yz + 11.3) * .35 + pn(e.xy * 2.1 + 5.) * .25);
-        float cell = .7 + .5 * ph(id);
+        // China faces the river
+        vec2 mapAt = vec2(.5 + 105. / 360. - (o.x < 0. ? atan(-o.z, -o.x) : lon - 3.14159 * sign(o.z + 1e-6)) / 6.28318, .5 + lat / 3.14159); float land = smoothstep(.4, .6, texture2D(tWorld, mapAt, -1.).r);
+        float cell = .82 + .3 * ph(id);
         vec3 c = mix(vec3(.03, .12, .42), vec3(1., .62, .2), land) * cell * mix(.5, .95, land);
         totalEmissiveRadiance += c * (1. - ln * .8) + vec3(.4, .7, 1.) * ln * .32 + vec3(.5, .8, 1.) * (1. - smoothstep(.0, .025, abs(lat))) * 1.2;`);
   };

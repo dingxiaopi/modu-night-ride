@@ -458,7 +458,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     // party walls coincide in the source data; a tiny per-building inset stops them flickering
     const ring = Facades.offset(b.p)(-0.01 - seed * 0.09);
     // Lujiazui's low blocks are malls, banks and club houses, not walk-up flats
-    if (b.s === 'mid' && ring[0][0] > -620 && ring[0][0] < 760 && Math.abs(ring[0][1]) < 700 && ring[0][0] > -460 - ring[0][1] * 0.1) b.s = 'glass';
+    if (b.s === 'mid' && ring[0][0] > -620 && ring[0][0] < 760) b.s = 'glass';
     if (b.s === 'glass' && b.m === 0 && b.h >= 88 && !b.o?.length) {
       const root = nested.get(b.id), own = TOWERS[root ?? b.id] ?? TOWERS[b.id], tint = root ? (root % 9973) / 9973 : seed;
       const kind = root ? 6 : own?.kind ?? Math.floor((seed * 77.7) % 5);
