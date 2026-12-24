@@ -10,6 +10,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
 import { signalState, walkLeft, type Crossing } from './street';
 import { goodwill, isSoupy, KINDS, PARTS, partsFrom, pickFood, review, terms, type Offer, type OrderKind, type Part } from './orders';
+import { buildRain, rain } from './rain';
 import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
 import { LIVERIES, loadPeople, makeCar, makePerson, SPECS, type CarKind } from './models';
@@ -245,12 +246,13 @@ function press(code: string) {
     keys.add(code);
     if (code === 'Enter') photo.snap = true;
     if (code === 'Escape') togglePhoto();
-    if (code !== 'KeyL' && code !== 'KeyN') return;
+    if (code !== 'KeyL' && code !== 'KeyN' && code !== 'KeyR') return;
   }
   keys.add(code);
   if (/^Digit[123]$/.test(code)) take(+code[5] - 1);
   if (code === 'KeyE' || code === 'KeyF') toggleCar();
   if (code === 'KeyH') horn();
+  if (code === 'KeyR') toggleRain();
   if (code === 'KeyL') { // watch the light show whenever you like
     const on = showing();
     showUntil = on ? -1 : time.value + 180; showSkip = on ? slotNow() : -1;
@@ -337,6 +339,18 @@ function horn() {
     if (f > 0 && f < 15 && Math.abs(dx * Math.cos(c.h) - dz * Math.sin(c.h)) < 3) p.panic = Math.max(p.panic, 1.3);
   }
 }
+
+// ---- weather: dry to begin with, then a shower every so often; R calls one up or sends it away
+const weather = buildRain(scene, time);
+let raining = false, weatherLeft = 300 + Math.random() * 240, rainForced: boolean | null = null;
+const wetRoad = () => rain.value > 0.4;
+function updateWeather(dt: number) {
+  if (playing && (weatherLeft -= dt) < 0) { raining = !raining; weatherLeft = raining ? 150 + Math.random() * 120 : 360 + Math.random() * 300; if (raining) say('下雨了，路滑慢行。雨天每单加价 25%', 5); }
+  const on = rainForced ?? (params.has('rain') || raining);
+  rain.value = clamp(rain.value + (on ? dt : -dt) / (params.has('rain') ? 0.01 : 7), 0, 1);
+  weather.umbrellas(peds.map((p, i) => (i % 5 < 3 && !p.down && !p.panic && p.m.group.visible && distMe(p) < 170 ? p : null)));
+}
+function toggleRain() { raining = !raining; weatherLeft = raining ? 240 : 420; say(raining ? '下雨了，路滑慢行。雨天每单加价 25%' : '雨停了', 3); }
 
 // ---- messages and crime
 let msgUntil = 0;
@@ -461,7 +475,7 @@ function updateMission(dt: number) {
     Object.assign(mission, { total: t.limit, left: t.limit, pay: o.pay, whole: 100 });
     sound?.pickup(); say(isSoupy(o.kind) ? `取到${o.food}，送到${mission.street}。别急刹，会洒！` : `取到${o.food}，送到${mission.street}！`);
   } else {
-    const fee = Math.round(mission.pay * goodwill(rating) * (1 + parts.phone * 0.1) * (isSoupy(mission.kind) ? 0.4 + mission.whole * 0.006 : 1));
+    const fee = Math.round(mission.pay * goodwill(rating) * (1 + parts.phone * 0.1) * (isSoupy(mission.kind) ? 0.4 + mission.whole * 0.006 : 1) * (wetRoad() ? 1.25 : 1));
     const tip = Math.round(mission.left / 3), bonus = Math.round(mission.pay * Math.min(0.5, streak * 0.1));
     money += fee + tip + bonus;
     mission.done++; streak++;
@@ -498,7 +512,7 @@ $('shut').addEventListener('click', () => toggleShop(false));
 // ---- vehicle simulation
 function moveCar(c: Car, throttle: number, steer: number, brake: boolean, dt: number) {
   const s = SPECS[c.kind], power = c.hp > 0 ? 1 : 0.25;
-  if (brake) c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), (c.kind === 'ebike' ? 26 + parts.tyres * 3 : 26) * dt);
+  if (brake) c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), (c.kind === 'ebike' ? 26 + parts.tyres * 3 : 26) * (c.driver === 'player' && wetRoad() ? 0.62 : 1) * dt);
   else if (throttle * c.v < 0) c.v += throttle * 24 * dt;
   else c.v += throttle * s.acc * power * (1 - Math.abs(c.v) / (throttle < 0 ? 12 : s.top)) * dt;
   if (!throttle) c.v *= 1 - 0.5 * dt;
@@ -708,7 +722,10 @@ function updatePed(p: Ped, dt: number) {
     p.jam = Math.hypot(p.x - ox, p.z - oz) < sp * dt * 0.35 ? p.jam + dt : Math.max(0, p.jam - dt * 0.5);
     if (p.jam > 1.2) { p.jam = 0; p.cross = null; turnBack(p); }
   }
-  if (distMe(p) < 70 || (p.phase = -p.phase) > 0) p.m.move(sp, distMe(p) < 70 ? dt : dt * 2);
+  if (distMe(p) < 70 || (p.phase = -p.phase) > 0) {
+    p.m.move(sp, distMe(p) < 70 ? dt : dt * 2);
+    if (rain.value > 0.2 && !p.panic && peds.indexOf(p) % 5 < 3 && distMe(p) < 45) p.m.hold();
+  }
   p.m.group.rotation.set(0, p.h, 0);
   p.m.group.position.set(p.x, 0, p.z);
   p.m.group.visible = !!shot || !!photo || distMe(p) < 150;
@@ -1020,13 +1037,14 @@ function tick(dt: number, view = shot) {
   river(dt);
   updateHud(dt);
   updateShow(dt);
+  updateWeather(dt);
   if (sound) {
     const c = player.car, cop = Math.min(...cars.filter((q) => q.driver === 'cop').map(distMe), 999);
     let shore = 999;
     for (const v of street.views) shore = Math.min(shore, Math.hypot(v.x - me().x, v.z - me().z));
     sound.update({
       drive: c && { v: c.v, type: c.kind === 'ebike' ? 'bike' : ['ev', 'm3', 'my'].includes(c.kind) ? 'electric' : 'petrol', skid: c.kind !== 'ebike' && down('Space') && Math.abs(c.v) > 6 },
-      walk: c ? 0 : walking, siren: wanted ? clamp(1 - cop / 180, 0, 1) : 0, river: clamp(1 - shore / 130, 0, 1),
+      walk: c ? 0 : walking, siren: wanted ? clamp(1 - cop / 180, 0, 1) : 0, river: clamp(1 - shore / 130, 0, 1), rain: rain.value,
       bells: 1 / (1 + (Math.hypot(me().x - CUSTOM_HOUSE[0], me().z - CUSTOM_HOUSE[1]) / 190) ** 2),
     }, dt);
   }
@@ -1060,7 +1078,7 @@ if (params.has('play') || shot) { playing = !shot; $('intro').remove(); if (play
 if (shot) beacon.visible = false;
 if (shot) document.body.classList.add('shot');
 if (import.meta.env.DEV) {
-  Object.assign(window, { game: { take, spill, parts, toggleShop, get rating() { return rating; }, set money(v: number) { money = v; }, scene, player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
+  Object.assign(window, { game: { rainy(on: boolean | null) { rainForced = on; if (on !== null) rain.value = +on; }, take, spill, parts, toggleShop, get rating() { return rating; }, set money(v: number) { money = v; }, scene, player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
     get state() { return { x: me().x, z: me().z, h: me().h, v: player.car?.v ?? 0, wanted, money, portalArmed, cops: cars.filter((c) => c.driver === 'cop').length }; } } });
 }
 requestAnimationFrame(frame);

@@ -6,6 +6,7 @@ export interface SoundState {
   walk: number;          // walking speed in m/s
   siren: number;         // 0..1
   river: number;         // 0..1, closeness to the water
+  rain: number;          // 0..1
   bells: number;         // 0..1, closeness to the Custom House
 }
 
@@ -34,7 +35,7 @@ export function createSound() {
     return { o: o.frequency, g: g.gain };
   };
   const engine = tone('sawtooth', 420), siren = tone('triangle', 6000);
-  const city = hiss('lowpass', 170), wind = hiss('bandpass', 700, 0.5), lapping = hiss('bandpass', 480, 0.9), tyres = hiss('bandpass', 1500, 2.5);
+  const city = hiss('lowpass', 170), wind = hiss('bandpass', 700, 0.5), lapping = hiss('bandpass', 480, 0.9), tyres = hiss('bandpass', 1500, 2.5), patter = hiss('highpass', 2400, 0.4), drum = hiss('bandpass', 620, 0.6);
 
   /** One decaying partial. */
   const ping = (freq: number, at: number, gain: number, decay: number, type: OscillatorType = 'sine') => {
@@ -83,6 +84,7 @@ export function createSound() {
       set(city.g, 0.11, 0.5);
       set(wind.g, Math.min(0.09, v * v * 0.00012), 0.2);
       set(lapping.g, river * (0.018 + 0.016 * Math.sin(clock * 0.9) * Math.sin(clock * 0.37 + 1)), 0.3);
+      set(patter.g, 0.034 * s.rain, 0.6); set(drum.g, 0.05 * s.rain, 0.6);
       set(tyres.g, d?.skid ? Math.min(0.14, v * 0.008) : 0, 0.05);
       if (s.walk > 0.3) { stride += (s.walk * dt) / (s.walk > 4 ? 1.35 : 0.78); if (stride >= 1) { stride %= 1; thump(520 + Math.random() * 260, s.walk > 4 ? 0.1 : 0.055, 0.07); } } else stride = 0.7;
       if ((nextShip -= dt) < 0) { nextShip = 60 + Math.random() * 70; if (river > 0.15) blast([98, 123.5], 420, 0.05 + 0.07 * river, 2.6); }

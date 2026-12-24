@@ -27,7 +27,7 @@ export function touchControls(o: { press(code: string): void; release(code: stri
   });
   const up = (e: PointerEvent) => { if (e.pointerId === left) rest(); if (e.pointerId === right) right = -1; };
   root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up);
-  for (const [code, label, cls] of [['Space', '刹车', 'big'], ['KeyE', '上下车', 'big'], ['KeyH', '喇叭', ''], ['KeyU', '改装', ''], ['KeyL', '灯光秀', ''], ['KeyM', '地图', '']]) {
+  for (const [code, label, cls] of [['Space', '刹车', 'big'], ['KeyE', '上下车', 'big'], ['KeyH', '喇叭', ''], ['KeyU', '改装', ''], ['KeyL', '灯光秀', ''], ['KeyR', '下雨', ''], ['KeyM', '地图', '']]) {
     const b = document.createElement('button');
     b.textContent = label; b.className = cls; b.dataset.code = code;
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); o.press(code); });

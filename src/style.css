@@ -70,6 +70,7 @@ body.shot > div:not(#credit), body.shot #map { display: none; }
 #touch [data-code=KeyH] { right: calc(36px + env(safe-area-inset-right)); bottom: 126px; }
 #touch [data-code=KeyU] { right: calc(104px + env(safe-area-inset-right)); bottom: 126px; }
 #touch [data-code=KeyL] { right: calc(36px + env(safe-area-inset-right)); bottom: 192px; }
+#touch [data-code=KeyR] { right: calc(172px + env(safe-area-inset-right)); bottom: 126px; }
 #touch [data-code=KeyM] { right: calc(104px + env(safe-area-inset-right)); bottom: 192px; }
 .touching #task { z-index: 1; top: 10px; left: calc(12px + env(safe-area-inset-left)); font-size: 14px; pointer-events: auto; }
 .touching #offers { font-size: 12px; }
