@@ -135,7 +135,7 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   else if (curtain) wall = (kind < .35 ? vec3(.2, .21, .23) : kind < .7 ? mix(vec3(.26, .22, .17), vec3(.17, .2, .24), step(.5, fract(seed * 61.))) : vec3(.1, .12, .15)) * (.8 + .2 * plaster);
   else if (st == 4.) wall = vec3(.42, .38, .31);
   else if (st == 0. && fract(seed * 17.) > .45) {
-    vec3 br = texture2D(tBrick, vF / 2.6).rgb;
+    vec3 br = texture2D(tBrick, vF / vec2(1.45, 1.05)).rgb;
     wall = br * mix(vec3(.62, .3, .22), vec3(.42, .42, .43), step(.6, fract(seed * 29.)));
   } else wall = mix(vec3(.4, .37, .33), vec3(.36, .38, .4), fract(seed * 5.)) * (.6 + .4 * plaster) * (.8 + .2 * fine);
   if (look > -.5) wall *= .5; // darker metal, so the lighting reads
