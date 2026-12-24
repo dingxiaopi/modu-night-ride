@@ -227,7 +227,7 @@ function addLandmarks(map: CityMap, f: Facades, scene: THREE.Object3D) {
     const t = 0.045 + (i / 94) * 0.915, r = 41 * (1 - 0.45 * Math.pow(t, 1.15)) * k, [x, z] = rot([[Math.cos(a) * r, Math.sin(a) * r]], tc, t * 2.09)[0];
     return new THREE.Vector3(x, t * 632, z);
   });
-  scene.add(new THREE.Mesh(mergeGeometries([0.93, 1.17].map((a) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam(a, 0.825)), 190, 0.42, 5))), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1.6, 2) })));
+  scene.add(new THREE.Mesh(mergeGeometries([0.93, 1.17].map((a) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam(a, 0.825)), 190, 0.42, 5))), tubeMaterial(1.3, 1.6, 2)));
 
   // World Financial Center: square plan sliced down to a blade, trapezoid aperture near the top.
   const sc: P2 = [575, 158], A = Math.PI / 4 + 0.35, s = 41; // s = half diagonal
@@ -254,7 +254,7 @@ function addLandmarks(map: CityMap, f: Facades, scene: THREE.Object3D) {
     tube(spot(g * (s + 0.3), 0), 30, spot(g * (s + 0.3), 0), 492);
     for (const d of [-1, 1]) { const lo = d * (thick(418) + 0.2), hi = d * (thick(468) + 0.2), top = d * (thick(492) + 0.2); tube(spot(g * 15, lo), 418, spot(g * 24, hi), 468); if (g > 0) { tube(spot(-24, hi), 468, spot(24, hi), 468); tube(spot(-15, lo), 418, spot(15, lo), 418); tube(spot(-s + 8, top), 492, spot(s - 8, top), 492, 0.7); } }
   }
-  scene.add(new THREE.Mesh(mergeGeometries(lights), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.9, 2.5) })));
+  scene.add(new THREE.Mesh(mergeGeometries(lights), tubeMaterial(1.5, 1.9, 2.5)));
 
   // Jin Mao: pagoda-like setbacks that shorten towards the top.
   const jc: P2 = [418, 83];
@@ -814,4 +814,16 @@ export function glowMaterial(color: number, strength: number) {
       gl_Position = projectionMatrix * modelViewMatrix * p; }`,
     fragmentShader: 'varying vec2 u; uniform vec3 c; void main(){ float d = max(0., 1. - length(u)); gl_FragColor = vec4(c * d * d, 1.); }',
   });
+}
+
+/** Light tube on a landmark: a bold outline from across the river that calms down to a slim strip close by. */
+function tubeMaterial(r: number, g: number, b: number) {
+  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying vec3 vN2, vE2;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFar = smoothstep(120., 700., length(mvPosition.xyz)); vN2 = normalMatrix * normal; vE2 = mvPosition.xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying vec3 vN2, vE2;')
+      .replace('#include <opaque_fragment>', 'outgoingLight *= mix(.12 + .5 * pow(abs(dot(normalize(vN2), normalize(vE2))), 6.), 1., vFar);\n#include <opaque_fragment>');
+  };
+  return m;
 }

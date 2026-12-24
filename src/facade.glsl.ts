@@ -34,10 +34,10 @@ vec3 shop(vec2 o, vec3 v, vec3 size, float si, float seed, vec3 tone){
   if (t == t3.y && v.y > 0.) { vec2 q = fract(p.xz / 1.5) - .5; c = grocer ? vec3(.34) + 2.2 * step(abs(q.x), .06) * step(abs(q.y), .42) : wall * .3 + 3. * smoothstep(.09, .05, length(q)); }
   else if (t == t3.y) { vec2 q = (fract(p.xz / 1.5) - .5) * 1.5; c = (grocer ? vec3(.4) : food ? vec3(.22, .15, .1) : vec3(.3, .27, .24)) * (.45 + .6 * exp(-dot(q, q) * 3.)) * (.8 + .2 * step(.03, min(fract(p.x * 1.6), fract(p.z * 1.6)))); }
   else { bool back = t == t3.z; float u = back ? p.x : p.z, h = size.y - p.y; vec3 base = wall; vec2 g = vec2(u * 6., p.y * 2.3), gi = floor(g), gf = fract(g); float id = h21(gi + si * 7. + (back ? 0. : 31.));
-    vec3 goods = mix(vec3(.6, .54, .46), .06 + .7 * vec3(h21(gi + si), h21(gi + si + 3.), h21(gi + si + 8.)), grocer ? .6 : .3);
+    vec3 goods = mix(vec3(.5, .45, .4) * (.3 + id), .06 + .7 * vec3(h21(gi + si), h21(gi + si + 3.), h21(gi + si + 8.)), grocer ? .6 : .22);
     if (grocer) base = p.y < 2.2 ? mix(vec3(.12), goods * .8, step(.12, gf.x) * step(.14, gf.y) * step(gf.y, .5 + .45 * id)) : base;
     else if (food) base = back && p.y > 1.7 && p.y < 2.5 && abs(p.x - 3.) < 2.1 ? mix(vec3(.5, .06, .04), vec3(.85, .7, .4), step(.5, fract(p.x * 1.4)) * step(.25, fract(p.y * 6.)) * step(.35, h21(floor(p.xy * vec2(9., 6.))))) : base * (.8 + .2 * step(.06, fract(u * 2.5))) * (p.y < 1. ? .6 : 1.); // menu boards over panelling
-    else base = p.y > .5 && p.y < 1.75 && fract(u / 2.) > .2 ? mix(goods * .7, vec3(.05), step(.8, fract(u * 9.))) : base; // rails of clothes
+    else base = p.y > .5 && p.y < 1.75 && fract(u / 2.) > .2 ? mix(goods * .7, vec3(.05), step(.75, fract(u * 5.))) : base; // rails of clothes
     c = base * (.34 + 1.05 * scallop(u, h, 1.5)); }
   c *= 1. - .05 * p.z;
   float far = v.z * t; // things standing in the room, back to front
@@ -284,7 +284,7 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   }
   if (st == 5.) { // Shanghai Tower: a pale outer skin lit from each sky lobby, under a glowing crown
     float zy = mod(vF.y, 58.), top = smoothstep(H - 66., H - 30., vF.y);
-    float far = mix(1., 1.7, smoothstep(300., 1000., dist)); // the tallest tower has to lead from across the river
+    float far = mix(.5, 1.7, smoothstep(120., 800., dist)); // the tallest tower has to lead from across the river
     glow *= mix(.8, 0., top);
     glow += vec3(.62, .8, 1.) * far * (.9 * rule(vF.y, 58., 1.1) + .2 * exp(-zy / 13.) + .1 * exp(-(58. - zy) / 7.) + .34 * rule(vF.y, 4.1, .16) * (1. - top));
     glow += vec3(.7, .86, 1.) * far * top * (.28 + .5 * smoothstep(H - 50., H, vF.y)) * (.55 + 1.1 * rule(vF.y, 4.1, .8)) * (.8 + .4 * rule(vF.x, 2.7, .5));
@@ -295,7 +295,8 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
     else if (look < 1.5) { float w = abs(fract(vF.x / 8.1) - .5) * 2.; glow += tone * (.025 + .42 * mix(pow(w, 5.), .17, smoothstep(.25, .7, fwidth(vF.x / 8.1)))) * (.3 + 1.1 * exp(-(H - vF.y) / 24.) + .8 * exp(-max(vF.y - 6., 0.) / 26.)) * body; }
     else if (look < 2.5) glow += tone * rule(vF.y, 12.3, .24) * 1.25 * rise * body;
     else glow += tone * (.02 + .2 * exp(-(H - vF.y) / 24.)) * body;
-    if (look > 2.5 && vE.y > 7.) { float ed = min(vE.x, vE.y - vE.x), ew = max(fwidth(vE.x), 1e-3); glow += tone * 1.7 * clamp((.38 + ew * .5 - ed) / ew, 0., 1.) * min(1., .76 / ew + .25) * body; }
+    if (look > 2.5 && vE.y > 7.) { float ed = min(vE.x, vE.y - vE.x), ew = max(fwidth(vE.x), 1e-3), near = smoothstep(420., 100., dist); // a slim tube with a halo up close, a bold outline from across the river
+      glow += tone * .22 * near * exp(-ed * 1.6) * body; glow += tone * mix(1.7, .85, near) * clamp((mix(.38, .11, near) + ew * .5 - ed) / ew, 0., 1.) * min(1., .76 / ew + .25) * body; }
     // the lit city mirrored in the dark panes
     vec3 rf = reflect(V, Nw); float city = texture2D(tPlaster, vec2(atan(rf.z, rf.x) * 1.7, rf.y * .6), 5.).g;
     glow += mix(vec3(.5, .34, .4), tone, .25) * exp(-abs(rf.y) * 4.) * city * glassy * .16;
