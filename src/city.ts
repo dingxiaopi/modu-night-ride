@@ -13,6 +13,7 @@ export const GROUND_LAYER = 1; // hidden from the mirror camera
 export const FOG = new THREE.Color(0x141a30);
 export const FOG_DENSITY = 0.00055;
 export const time = { value: 0 };
+export const show = { value: 0 }; // light show over Lujiazui, 0..1
 
 const STYLE: Record<string, number> = { old: 0, mid: 1, glass: 2, bund: 3, gold: 4, tower: 5, stone: 6, plain: 7, screen: 8, roof: 9, crown: 10, hall: 11, fins: 12, piers: 13, bands: 14, edges: 15 };
 /** Lighting schemes for the Lujiazui towers; see `look` in facade.glsl.ts. */
@@ -177,7 +178,7 @@ class Facades {
     g.setAttribute('edge', new THREE.Float32BufferAttribute(this.edge, 2));
     const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { time, tPlaster: { value: tex('grey_plaster_02_diff') }, tBrick: { value: tex('white_sandstone_blocks_02_diff') }, tSign: { value: signAtlas() }, tScreen: { value: screenAtlas() } });
+      Object.assign(sh.uniforms, { time, show, tPlaster: { value: tex('grey_plaster_02_diff') }, tBrick: { value: tex('white_sandstone_blocks_02_diff') }, tSign: { value: signAtlas() }, tScreen: { value: screenAtlas() } });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec2 fuv, edge; attribute vec3 info; varying vec2 vF, vE; varying vec3 vI; varying vec3 vWp; varying vec3 vWn;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvF = fuv; vE = edge; vI = info; vWp = position; vWn = normal;');
@@ -492,6 +493,23 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   }
   addLandmarks(map, f, scene);
   scene.add(f.mesh());
+  { // Beams from the rooftops during the light show: camera-facing ribbons that fan out over the river
+    const at: number[][] = map.buildings.filter((b) => TOWERS[b.id] && b.h > 90).map((b) => [b.p.reduce((s, p) => s + p[0], 0) / b.p.length, b.h, b.p.reduce((s, p) => s + p[1], 0) / b.p.length]);
+    at.push([411.9, 628, 272.9], [572.5, 490, 158.1], [419.3, 380, 82]);
+    at.sort((a, b) => a[2] - b[2]);
+    const base: number[] = [], uvk: number[] = [];
+    at.forEach((p, i) => { for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { base.push(...p); uvk.push(u, v, i); } });
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(base, 3)).setAttribute('uvk', new THREE.Float32BufferAttribute(uvk, 3));
+    const beams = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { time, show },
+      vertexShader: `uniform float time; attribute vec3 uvk; varying vec2 u; varying float k; void main(){ u = uvk.xy; k = uvk.z;
+        float a = sin(time * .42 + k * .55) * .75; vec3 d = normalize(vec3(-.45 + .3 * sin(time * .31 + k * .2), 1., a));
+        vec3 side = normalize(cross(d, position - cameraPosition)); gl_Position = projectionMatrix * viewMatrix * vec4(position + d * u.y * 760. + side * u.x * mix(1.5, 26., u.y), 1.); }`,
+      fragmentShader: `uniform float show; varying vec2 u; varying float k; void main(){ float e = max(exp(-u.x * u.x * 5.) - .0067, 0.), f = pow(clamp(1. - u.y, 0., 1.), 1.7) * (.35 + .65 * exp(-u.y * 9.));
+        gl_FragColor = vec4(mix(vec3(.6, .8, 1.), vec3(1., .8, .5), step(.66, fract(k * .37))) * e * f * .62 * show, 1.); }` }));
+    beams.frustumCulled = false;
+    scene.add(beams);
+    beams.name = 'beams'; beams.layers.set(GROUND_LAYER); // thin lines only scribble on the water, so keep them out of the mirror
+  }
   // Aviation beacons
   const bg = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(beacons.flat(), 3));
   scene.add(new THREE.Points(bg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time },

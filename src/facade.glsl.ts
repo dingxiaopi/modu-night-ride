@@ -12,7 +12,7 @@ float cityGlow(vec3 ro, vec3 rd, float t){
 const vec3 GLOW = vec3(.078, .043, .05);`;
 
 export const FACADE_PARS = /* glsl */ `
-uniform float time; uniform sampler2D tPlaster, tBrick, tSign, tScreen;
+uniform float time, show; uniform sampler2D tPlaster, tBrick, tSign, tScreen;
 varying vec2 vF, vE; varying vec3 vI; varying vec3 vWp; varying vec3 vWn;
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float box(vec2 f, vec2 lo, vec2 hi, vec2 w){ vec2 s = smoothstep(lo - w, lo + w, f) * (1. - smoothstep(hi - w, hi + w, f)); return s.x * s.y; }
@@ -275,6 +275,14 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
     glow += mix(vec3(.5, .34, .4), tone, .25) * exp(-abs(rf.y) * 4.) * city * glassy * .16;
   }
   if (st == 4.) glow += vec3(1., .7, .34) * .8 * smoothstep(H - 6., H - 1., vF.y);
+  if (show > 0. && (look > -.5 || st == 5. || st == 4.) && vWp.x > -620. && vWp.x < 900.) { // light show: every tower plays the same score
+    float act = mod(time / 14., 3.), t2 = time * 1.7;
+    float climb = pow(.5 + .5 * sin(vWp.y * .03 - t2), 3.), sweep = pow(.5 + .5 * sin(vWp.z * .008 + vWp.x * .003 - t2 * .8), 3.), breath = .5 + .5 * sin(t2 * .9);
+    float a1 = smoothstep(.9, 1., act) - smoothstep(1.9, 2., act), a2 = smoothstep(1.9, 2., act) - smoothstep(2.9, 3., act), wave = mix(mix(climb, sweep, a1), breath * climb + .3 * breath, a2);
+    vec3 pal = mix(mix(vec3(.2, .5, 1.), vec3(1., .66, .26), a1), vec3(.66, .88, 1.), a2);
+    glow = mix(glow, pal * dot(glow, vec3(.35, .5, .15)) * 1.15, .55 * show) * mix(1., .55 + 1.1 * wave, show);
+    glow += pal * wave * show * (.05 + .4 * rule(vF.x, 2.7, .28)) * smoothstep(10., 30., vWp.y) * mix(.7, 1.5, smoothstep(200., 900., dist));
+  }
   if (st == 2. && look < -.5 && H > 88. && fract(seed * 19.) > .62 && vE.y > 7.) { // light strips on the corners
     float ed = min(vE.x, vE.y - vE.x), ew = max(.3, fwidth(vE.x) * .7);
     glow += (fract(seed * 71.) > .5 ? vec3(.7, .85, 1.) : vec3(1., .75, .42)) * (1. - smoothstep(ew * .6, ew, ed)) * min(1., .9 / ew);

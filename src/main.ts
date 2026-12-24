@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildCity, FOG, FOG_DENSITY, GROUND_LAYER, time } from './city';
+import { buildCity, FOG, FOG_DENSITY, GROUND_LAYER, show, time } from './city';
 import { Graph, segDist, type CityMap, type P2 } from './nav';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
@@ -235,6 +235,11 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyE' || e.code === 'KeyF') toggleCar();
   if (e.code === 'KeyH') horn();
+  if (e.code === 'KeyL') { // watch the light show whenever you like
+    const on = showing();
+    showUntil = on ? -1 : time.value + 180; showSkip = on ? slotNow() : -1;
+    if (on) say('灯光秀已关闭', 1.5);
+  }
   if (e.code === 'KeyN' && sound) say(sound.mute() ? '已静音' : '声音已打开', 1.5);
   if (e.code === 'KeyM') $('map').classList.toggle('big');
 });
@@ -268,6 +273,17 @@ function horn() {
 
 // ---- messages and crime
 let msgUntil = 0;
+// ---- light show: four minutes on the hour and half hour by the real clock, or on demand with L
+let showUntil = -1, showSkip = -1, showWas = false;
+const slotNow = () => Math.floor(Date.now() / 1800000), showing = () => time.value < showUntil || (Date.now() % 1800000 < 240000 && showSkip !== slotNow());
+const beams = scene.getObjectByName('beams');
+function updateShow(dt: number) {
+  const on = params.has('show') || (showing() && !shot);
+  if (on && !showWas && playing) say('陆家嘴灯光秀开始了，去江边看看吧', 5);
+  showWas = on;
+  show.value = clamp(show.value + (on ? dt : -dt) / 3, 0, 1);
+  if (beams) beams.visible = show.value > 0;
+}
 function say(t: string, secs = 4) { $('msg').textContent = t; msgUntil = time.value + secs; }
 function crime(level: number, why: string) {
   if (crimeCooldown > 0 && level <= wanted) return;
@@ -831,7 +847,7 @@ function step(dt: number) {
 let last = performance.now(), frames = 0, fpsAt = last;
 let slow = 0;
 function frame(now: number) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = clamp((now - last) / 1000, 0, 0.05); // the first frame can be stamped before `last`
   last = now;
   step(dt);
   if (shot) { camera.position.set(shot[0], shot[1], shot[2]); camera.lookAt(shot[3], shot[4], shot[5]); }
@@ -840,6 +856,7 @@ function frame(now: number) {
   street.update(shot ? camera.position.x : me().x, shot ? camera.position.z : me().z, dt);
   river(dt);
   updateHud(dt);
+  updateShow(dt);
   if (sound) {
     const c = player.car, cop = Math.min(...cars.filter((q) => q.driver === 'cop').map(distMe), 999);
     let shore = 999;
