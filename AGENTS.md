@@ -29,6 +29,8 @@ npm run map                         # 重新生成 public/map.json
 | `src/street.ts` | 街道设施、信号灯、近远细节切换、可撞飞物件 |
 | `src/cars.ts` | 车身形状 `SHAPES`、车漆着色器、车轮 |
 | `src/models.ts` | 车辆参数 `SPECS`、人物加载和动作、电瓶车 |
+| `src/sound.ts` | 全部合成音效，`createSound()` 返回每帧更新函数和各种提示音 |
+| `src/waibaidu.ts` | 外白渡桥 |
 | `src/nav.ts` | 地图类型、路网 `Graph`、2D 碰撞 `Walls` |
 | `scripts/build-map.mjs` | OSM 转游戏地图：去重、补楼高、分类 |
 
@@ -54,7 +56,7 @@ npm run map                         # 重新生成 public/map.json
 
 ## 调试
 - `/?play`：跳过开始页。
-- `/?cam=x,y,z,tx,ty,tz`：固定机位，适合截图。等 `document.body.dataset.fps` 有值后再截。
+- `/?cam=x,y,z,tx,ty,tz`：固定机位，适合截图；加 `&show` 看灯光秀。等 `document.body.dataset.fps` 有值后再截。
 - `/showroom.html?p=相机&t=目标`：单独看车；`?bike=1` 看单车；等 `dataset.ready`。
 - 开发模式有 `window.game`：`step(dt)`、`toggleCar()`、`crime()`、`view(yaw, pitch)`、`state`、`cars`、`peds`、`graph`、`street`、`renderer` 等。
 
@@ -69,6 +71,9 @@ npm run map                         # 重新生成 public/map.json
 | 江边步道 | `-1000,2.2,-120,-985,1.5,-200` |
 | 游船 | `-893,6,-355,-840,5,-385` |
 | 轮渡码头 | `-850,5,330,-805,5,318` |
+| 外滩看陆家嘴 | `-985,4,-150,-100,190,-60` |
+| 北外滩 | `-985,4,-150,-300,120,-1500` |
+| 外白渡桥 | `-1020,4,-740,-1072,5,-812` |
 | 陆家嘴俯瞰 | `-60,120,60,50,40,-200` |
 
 ## 验证改动
