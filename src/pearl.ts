@@ -125,7 +125,17 @@ export function buildPearl(scene: THREE.Object3D) {
   cyl(V(px, 352, pz), V(px, 406, pz), 2.5, 1.8);
   cyl(V(px, 406, pz), V(px, 468, pz), 1.4, 0.4);
   for (const [y, r] of [[296, 6.4], [299, 5.6], [338, 4.8], [356, 3.6], [380, 2.8], [406, 2.7], [428, 1.7]]) { drum(r, r, 0.8, y); hoop(lights, r + 0.05, 0.1, y + 0.4); }
-  drum(16, 21, 4, 68); drum(13, 18.5, 3, 250.5); // soffits under both big spheres
+  // soffits under both big spheres: ribbed, with rings of downlights
+  drum(16, 21, 4, 68); drum(13, 18.5, 3, 250.5);
+  for (const [r, y, out, h] of [[16, 68, 5, 4], [13, 250.5, 5.5, 3]]) {
+    for (const k of [0.33, 0.66, 0.98]) hoop(lights, r + out * k + 0.06, 0.08, y + h * k);
+    for (const k of [0.97, 0.7, 0.42]) hoop(lights, r * k, 0.09, y - 0.06);
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 32) * Math.PI * 2;
+      steels.push(new THREE.BoxGeometry(r * 0.95, 0.22, 0.16).translate(r * 0.5, 0, 0).rotateY(a).translate(px, y - 0.1, pz));
+      lights.push(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 8).translate(r * 0.84, 0, 0).rotateY(a + Math.PI / 32).translate(px, y - 0.04, pz));
+    }
+  }
 
   // entrance hall: two drums under wide lit canopies
   for (const [r, y] of [[33, 7.6], [23.5, 12.4]]) { drum(r - 0.6, r, 0.7, y); drum(r, r, 0.5, y + 0.7); hoop(lights, r + 0.05, 0.13, y + 0.75); hoop(lights, r - 2.2, 0.07, y - 0.06); }

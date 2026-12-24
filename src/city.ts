@@ -109,6 +109,7 @@ class Facades {
       this.loft([{ y: 0, p: at(1) }, { y: H - drop, p: at(1) }], look, seed, false);
       this.loft([{ y: H - drop, p: at(1) }, { y: H, p: at(1), ys: d.map((v) => H - drop * (1 - (v - lo) / (hi - lo)) * 0.96) }], 'crown', seed);
     } else if (kind === 3) { step(0, H - 17, 1); step(H - 17, H - 14, 0.88, 'plain'); step(H - 14, H, 1, 'crown'); }
+    else if (kind === 6) { step(0, H - 5, 1); step(H - 5, H, 1, 'crown'); }
     else if (kind === 5) { // shoulders that curve in to a tall open lantern
       step(0, H * 0.62, 1); step(H * 0.62, H * 0.8, 0.95);
       this.loft([0, 0.35, 0.65, 1].map((t) => ({ y: H * (0.8 + 0.11 * t), p: at(0.9 - 0.1 * t * t) })), look, seed);
@@ -437,6 +438,14 @@ export interface City { walls: Walls; street: Street; mirror: Reflector; river: 
 export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const f = new Facades(), beacons: number[][] = [[406, 634, 268], [418, 421, 83], [575, 494, 158], [-165.5, 469, -431.5]];
   const AURORA = 520990200, CITI = 446935273; // the two riverside towers with full-height screens
+  // Stepped towers are mapped as nested parts. Each part goes straight up in one shared scheme:
+  // if they tapered separately, the inner ones would burst through the outer walls.
+  const high = map.buildings.filter((b) => b.s === 'glass' && b.m === 0 && b.h >= 88 && !b.o?.length), nested = new Map<number, number>();
+  const middle = (r: P2[]): P2 => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
+  for (const a of high) for (const b of high) if (a !== b && Math.abs(area(a.p)) < Math.abs(area(b.p)) && pointIn(...middle(a.p), b.p)) {
+    const root = nested.get(b.id) ?? b.id;
+    nested.set(b.id, root); nested.set(a.id, root);
+  }
   for (const b of map.buildings) {
     const seed = (b.id % 9973) / 9973, size = Math.abs(area(b.p));
     // party walls coincide in the source data; a tiny per-building inset stops them flickering
@@ -444,10 +453,11 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     // Lujiazui's low blocks are malls, banks and club houses, not walk-up flats
     if (b.s === 'mid' && ring[0][0] > -620 && ring[0][0] < 760 && Math.abs(ring[0][1]) < 700 && ring[0][0] > -460 - ring[0][1] * 0.1) b.s = 'glass';
     if (b.s === 'glass' && b.m === 0 && b.h >= 88 && !b.o?.length) {
-      const own = TOWERS[b.id], kind = own?.kind ?? Math.floor((seed * 77.7) % 5);
-      const look = own?.look ?? (ring[0][0] > -620 ? LOOKS[Math.floor((seed * 997) % 4)] : 'glass');
+      const root = nested.get(b.id), own = TOWERS[root ?? b.id] ?? TOWERS[b.id], tint = root ? (root % 9973) / 9973 : seed;
+      const kind = root ? 6 : own?.kind ?? Math.floor((seed * 77.7) % 5);
+      const look = own?.look ?? (ring[0][0] > -620 ? LOOKS[Math.floor((tint * 997) % 4)] : 'glass');
       // the light colour is read from fract(seed * 13.7)
-      beacons.push(f.highrise(ring, b.h, own ? ((b.id % 13) + own.tone) / 13.7 : seed, kind, look));
+      beacons.push(f.highrise(ring, b.h, own ? ((b.id % 13) + own.tone) / 13.7 : tint, kind, look));
       if (b.id === AURORA) f.screen(ring, 26, b.h - 12, [-0.9, -0.43], 0);
       if (b.id === CITI) f.screen(ring, 40, b.h - 12, [-0.9, -0.43], 1);
       continue;
@@ -548,7 +558,11 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
         void main(){
           vec2 p = vW.xz; float d = distance(cameraPosition, vW);
           float swell = noise(p * .07 + time * .12) - .5, chop = noise(p * 1.7 + vec2(-time, time * .8)), near = exp(-d / 90.);
-          vec2 n = vec2(noise(p * .35 + time * .5) + noise(p * 1.1 - time * .7), noise(p * .3 - time * .4) + noise(p * .9 + time * .6)) - 1.;
+          // From up high a pixel covers many ripples: fade each octave before it turns into static.
+          float px = max(length(dFdx(p)), length(dFdy(p))) * smoothstep(6., 50., cameraPosition.y);
+          vec2 keep = 1. - smoothstep(vec2(.25), vec2(1.1), px * vec2(.33, 1.)); chop = mix(.5, chop, keep.y);
+          vec2 n = (vec2(noise(p * .35 + time * .5), noise(p * .3 - time * .4)) - .5) * keep.x + (vec2(noise(p * 1.1 - time * .7), noise(p * .9 + time * .6)) - .5) * keep.y;
+          swell *= 1. - smoothstep(.25, 1.1, px * .07);
           n += vec2(swell, swell * .8) + (chop - .5) * near;
           // Each wave tilts towards a different height of the skyline, which draws lights out into long
           // columns. Weighting by brightness keeps them brilliant instead of averaging them to grey.
