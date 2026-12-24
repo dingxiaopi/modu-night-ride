@@ -1,6 +1,6 @@
 # 宣传片
 
-用游戏画面逐帧渲染的宣传片，约 53 秒（1080p、60 帧），成片在 `film-out/`，不进 git。
+用游戏画面逐帧渲染的纯画面宣传片，约 1 分钟（1080p、60 帧），成片在 `film-out/`，不进 git。
 
 ```bash
 node scripts/film/server.mjs /tmp/film                 # 接收画面
@@ -11,8 +11,8 @@ npx vite --config scripts/film/vite.config.mjs         # 录片专用预览，�
 const f = await import('/scripts/film/film.js');
 for (const n of Object.keys(f.SHOTS)) await f.render(n);   // 只看样张用 f.stills(n)
 ```
-最后合成：`sh scripts/film/join.sh /tmp/film film-out/我在魔都送外卖.mp4`
+最后合成：`sh scripts/film/join.sh /tmp/film film-out/我在魔都送外卖-纯画面.mp4`
 
-- `film.js`：分镜、机位、字幕。每个镜头长度按小节算，一小节 2.4 秒，改长度要同步改配乐。
-- `music.mjs`：配乐和音效，全部由代码合成，没有外部素材。
-- 骑手沿预设路线行驶；画面、界面和送达结算来自游戏本身。
+- `film.js`：分镜和运镜，按剪辑顺序排列，`secs` 是秒数。每帧由 5 个瞬间叠成，形成动态模糊。
+- 成片只有画面：没有声音、字幕和界面。发布时请在简介里保留素材署名（见 `THIRD_PARTY.md`）。
+- 骑手沿预设路线行驶；画面来自游戏本身。

@@ -1,8 +1,8 @@
 // Trailer, rendered frame by frame inside the game. See README.md in this folder.
 import { show } from '/src/city.ts';
 
-const W = 1920, H = 1080, FPS = 60, BAR = 2.4, HOST = '/film-out', TITLE = '我在魔都送外卖';
-const g = window.game, { player, camera, mission, graph } = g;
+const W = 1920, H = 1080, FPS = 60, HOST = '/film-out';
+const g = window.game, { player, camera, graph } = g;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => { t = clamp(t); return t * t * (3 - 2 * t); };
 const V = (a, b, t) => a.map((v, i) => mix(v, b[i], t));
@@ -60,131 +60,71 @@ function settle(keep, secs = 8) { for (let i = 0; i < secs * 30; i++) { keep?.()
 function clear(ride, from, to, width = 2.2) { // nobody parked right on the rider's line
   for (let s = from; s < to; s += 3) { const p = ride.pose(s); for (const o of g.cars) if (o !== player.car && o.driver !== 'cop' && Math.hypot(o.x - p.x, o.z - p.z) < width + 1) { o.x += 260; o.to = -1; } }
 }
-function order(stage, goal, left, food = '蟹粉小笼') {
-  const n = graph.nearest(goal[0], goal[1], (q) => q.e.length > 0);
-  Object.assign(mission, { stage, node: n, dist: graph.field(n, true), left, total: left, food, pay: 86, street: graph.nodes[n].e.find((e) => e.name)?.name ?? '' });
-  g.beacon.position.set(graph.nodes[n].x, 0, graph.nodes[n].z);
-}
 const lens = (fov) => { if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } };
 
-// ---- lettering
-const font = (px, w = 600) => { c.font = `${w} ${px}px "PingFang SC", sans-serif`; };
-function text(s, x, y, px, { w = 600, a = 1, color = '#fff', align = 'left', space = 0, blur = 14 } = {}) {
-  c.save(); font(px, w); c.globalAlpha = a; c.fillStyle = color; c.textAlign = align; c.letterSpacing = `${space}px`; c.shadowColor = '#000b'; c.shadowBlur = blur; c.fillText(s, x, y); c.restore();
+// ---- camera moves
+/** Point on a smooth curve through `pts`, k = 0..1. */
+function curve(pts, k) {
+  const n = pts.length - 1, i = Math.min(n - 1, Math.floor(k * n)), t = k * n - i, at = (q) => pts[clamp(q, 0, n)];
+  const [a, b, c1, d] = [i > 0 ? at(i - 1) : at(0).map((v, q) => 2 * v - at(1)[q]), at(i), at(i + 1), i + 2 <= n ? at(i + 2) : at(n).map((v, q) => 2 * v - at(n - 1)[q])];
+  return b.map((v, q) => 0.5 * (2 * v + (c1[q] - a[q]) * t + (2 * a[q] - 5 * v + 4 * c1[q] - d[q]) * t * t + (3 * v - a[q] - 3 * c1[q] + d[q]) * t ** 3));
 }
-const inOut = (t, a, b, f = 0.35) => Math.min(ease((t - a) / f), ease((b - t) / f));
-function caption(s, t, a, b) {
-  const k = inOut(t, a, b); if (k <= 0) return;
-  text(s, 110, H - 116 + (1 - ease((t - a) / 0.5)) * 18, 54, { a: k, space: 2 });
-}
-function shade(a = 0.5) { const q = c.createLinearGradient(0, H * 0.62, 0, H); q.addColorStop(0, '#04060f00'); q.addColorStop(1, `rgba(4,6,15,${a})`); c.fillStyle = q; c.fillRect(0, H * 0.62, W, H * 0.38); }
-const $ = (id) => document.getElementById(id);
-function hud(cap) {
-  const q = c.createLinearGradient(0, 0, 0, 190); q.addColorStop(0, '#04060fa0'); q.addColorStop(1, '#04060f00'); c.fillStyle = q; c.fillRect(0, 0, W, 190);
-  const stars = $('stars').textContent, hot = $('stars').classList.contains('hot');
-  text(stars, W - 48, 66, 36, { align: 'right', space: 3, color: hot ? '#ffd23a' : '#ffffff70' });
-  text($('money').textContent, W - 48, 112, 40, { align: 'right', color: '#8fe39a', w: 700 });
-  text($('done').textContent, W - 48, 144, 21, { align: 'right', a: 0.85 });
-  text($('task').textContent, 48, 66, 29);
-  text($('speed').textContent, W - 48, H - 60, 44, { align: 'right', w: 700 });
-  if (cap) return;
-  const m = $('map'); c.save(); c.beginPath(); c.roundRect(48, H - 340, 270, 270, 12); c.clip(); c.drawImage(m, 48, H - 340, 270, 270); c.restore();
-  c.strokeStyle = '#000a'; c.lineWidth = 3; c.beginPath(); c.roundRect(48, H - 340, 270, 270, 12); c.stroke();
-  text($('street').textContent, 48, H - 30, 24);
-}
-const toast = (s, t, a, b) => { const k = inOut(t, a, b, 0.2); if (k <= 0) return; c.save(); font(32); const w = c.measureText(s).width + 56; c.globalAlpha = k * 0.72; c.fillStyle = '#000'; c.beginPath(); c.roundRect((W - w) / 2, H - 236, w, 62, 10); c.fill(); c.restore(); text(s, W / 2, H - 194, 32, { a: k, align: 'center' }); };
-const black = (a) => { if (a > 0) { c.fillStyle = `rgba(0,0,0,${clamp(a)})`; c.fillRect(0, 0, W, H); } };
+const soft = (k, a = 0.5) => mix(k, ease(k), a); // still moving at the cut, but not mechanical
+/** Free camera: position curve, target curve, lens from-to. */
+const fly = (P, T, [f0, f1], a) => (t, k) => { const e = soft(k, a); lens(mix(f0, f1, e)); return [...curve(P, e), ...curve(T, e)]; };
+/** Camera curves in the rider's frame: right, up, forward. */
+const follow = (go, P, T, [f0, f1], a) => (t, k) => { const p = go(t), e = soft(k, a); lens(mix(f0, f1, e)); return [...by(p, ...curve(P, e)), ...by(p, ...curve(T, e))]; };
+const orbit = ([x, z], a0, a1, r0, r1, y0, y1, T, L) => { const P = Array.from({ length: 9 }, (_, i) => { const k = i / 8, a = mix(a0, a1, k) * Math.PI / 180, r = mix(r0, r1, k); return [x + Math.cos(a) * r, mix(y0, y1, k), z + Math.sin(a) * r]; }); return fly(P, T, L); };
 
-// ---- shots: `bars` of 2.4 s each. setup() returns { view(t, k), over(t, k) }; view gives null for the game's own camera.
-const bundN = () => line(road([-1010, 160], [-1092, -731]), 3), bundS = () => line(road([-1100, -697], [-1010, 160]), 3);
-const LJZ = [-60, 150, -60];
-function rideShot(ride, s0, v, opts) {
-  const T0 = opts.warm ?? 8; let t0 = 0;
-  mount(...Object.values(ride.pose(s0))); 
-  const keep = () => put(player.car, ride.pose(s0), 0.01);
-  settle(keep, T0); clear(ride, s0 + 2, s0 + 14);
-  return (t) => { const vv = typeof v === 'function' ? v(t) : v; if (t0 === 0) t0 = t || 1e-6; const s = s0 + (opts.dist ? opts.dist(t) : vv * t), p = ride.pose(s); put(player.car, p, vv); player.car.hp = 100; return p; };
+const bundN = () => line(road([-1010, 160], [-1092, -731]), 3), bundS = () => line(road([-1100, -697], [-1010, 160]), 3), century = () => line(road([484, -54], [4, -245]), 3.5);
+function ride(path, s0, v, secs) {
+  const dist = typeof v === 'function' ? v : (t) => v * t;
+  g.show(false); g.beacon.visible = false;
+  mount(...['x', 'z', 'h'].map((q) => path.pose(s0)[q]));
+  settle(() => put(player.car, path.pose(s0), 0.01));
+  clear(path, s0 + 2, s0 + dist(secs) + 30, 3.5);
+  return (t) => { const p = path.pose(s0 + dist(t)); put(player.car, p, (dist(t + 0.01) - dist(t)) / 0.01); player.car.hp = 100; return p; };
 }
+function scene(lights = 0) { g.show(lights > 0); show.value = lights; g.beacon.visible = false; mount(-1040, -180, 0); settle(null, 4); }
+
+// In cutting order. `secs` long; setup() returns the camera for (seconds, 0..1).
 export const SHOTS = {
-  open: { bars: 2, setup() {
-    g.show(false); g.beacon.visible = false; mount(-1040, -180, 0); settle(null, 6);
-    return { view: (t, k) => { lens(mix(46, 42, k)); const e = ease(k * 0.9 + 0.05); return [...V([-905, 2.2, -330], [-900, 26, -250], e), ...V([-250, 60, -350], [-60, 120, -120], e)]; },
-      over: (t) => { black(1 - t / 1.3); shade(0.35); caption('上海，夜里七点', t, 1.1, 4.4); } };
-  } },
-  title: { bars: 2, setup() {
-    g.show(false); g.beacon.visible = false; mount(-1040, -180, 0); settle(null, 3);
-    return { view: (t, k) => { lens(50); const e = k; return [...V([-960, 58, 60], [-760, 74, 10], e), ...V([0, 175, -90], [80, 185, -60], e)]; },
-      over: (t) => { const k = ease((t - 0.05) / 0.35) * ease((4.8 - t) / 0.3), z = 1 + (1 - ease(t / 0.6)) * 0.08; black(0.28 * k); c.save(); c.translate(W / 2, H * 0.47); c.scale(z, z); text(TITLE, 0, 0, 168, { w: 700, a: k, align: 'center', space: 10, blur: 40 }); c.restore();
-        c.fillStyle = `rgba(255,194,26,${k})`; const l = 560 * ease((t - 0.4) / 0.7); c.fillRect(W / 2 - l / 2, H * 0.47 + 48, l, 5); text('一座能骑着电瓶车跑单的上海', W / 2, H * 0.47 + 122, 42, { a: k * ease((t - 0.8) / 0.4), align: 'center', space: 6, w: 500 }); } };
-  } },
-  rider: { bars: 2, setup() {
-    g.show(false); g.beacon.visible = false; const ride = bundN(), go = rideShot(ride, 300, (t) => 0.5 + t * 1.4, { dist: (t) => 0.5 * t + 0.7 * t * t });
-    return { view: (t, k) => { const p = go(t); lens(40); return [...by(p, mix(2.6, 2.1, k), mix(0.7, 1.3, k), mix(3.6, 1.2, ease(k))), ...by(p, 0, 1.15, 0.1)]; },
-      over: (t) => { shade(); caption('一辆电瓶车，一单接一单', t, 0.3, 4.5); } };
-  } },
-  bund: { bars: 3, setup() {
-    g.show(false); g.beacon.visible = true; const ride = bundS(), go = rideShot(ride, 130, 11.4, {}); clear(ride, 132, 225, 4); order('pickup', [-1064, -36], 90); const p0 = ride.pose(130); g.view(p0.h + Math.PI, 0.17);
-    for (let i = 0; i < 40; i++) { go(0.001); g.tick(1 / 60); }
-    return { view: (t) => { go(t); return null; }, over: (t) => { hud(); toast('接单，取餐，限时送达', t, 0.4, 3.6); } };
-  } },
-  side: { bars: 2, setup() {
-    g.show(false); g.beacon.visible = false; const ride = bundS(), go = rideShot(ride, 420, 11, {});
-    return { view: (t, k) => { const p = go(t); lens(44); return [...by(p, mix(-7.5, -6.5, k), 1.5, mix(3.5, -1.5, k)), ...by(p, 0, mix(1.7, 2.3, k), mix(1, 1.6, k))]; },
-      over: (t) => { shade(); caption('穿过外滩的老房子', t, 0.3, 4.5); } };
-  } },
-  bridge: { bars: 2, setup() {
-    g.show(false); g.beacon.visible = false; const ride = line([[-1092, -731], [-1086.4, -759.2], [-1057.7, -863.7]], 2.2), go = rideShot(ride, 16, 10.5, {});
-    return { view: (t, k) => { const p = go(t); lens(56); return [...by(p, mix(-2.6, 1.8, ease(k)), mix(3, 1.5, k), mix(6.5, 7.5, k)), ...by(p, 0, 2.6, -4)]; },
-      over: (t) => { shade(); caption('骑上外白渡桥', t, 0.3, 4.5); } };
-  } },
-  pearl: { bars: 2, setup() {
-    g.show(false); g.beacon.visible = false; const ride = line(road([484, -54], [4, -245]), 3.5), go = rideShot(ride, 262, 11, {});
-    return { view: (t, k) => { const p = go(t); lens(58); return [...by(p, mix(-1.6, -0.6, k), mix(0.8, 1.5, k), mix(-4.4, -5.2, k)), ...by(p, 0.8, mix(4.2, 6, k), 14)]; },
-      over: (t) => { shade(); caption('过江，去陆家嘴', t, 0.3, 4.5); } };
-  } },
-  drop: { bars: 1, setup() {
-    g.show(false); const ride = line(road([484, -54], [4, -245]), 3.5), near = ride.pose(338), node = graph.nodes[graph.nearest(near.x, near.z, (n) => n.e.length > 0)];
-    let goal = 300, best = 1e9, paid = -1; for (let s = 300; s < 380; s++) { const p = ride.pose(s), d = Math.hypot(p.x - node.x, p.z - node.z); if (d < best) { best = d; goal = s; } }
-    goal -= Math.sqrt(Math.max(0, 36 - best * best)) + 1.6; // the order completes 6 m out, about 0.4 s into the shot
-    const go = rideShot(ride, goal, 4, {}), done = mission.done; order('drop', [node.x, node.z], 73);
-      const p0 = ride.pose(goal); g.view(p0.h + Math.PI, 0.17);
-    return { view: (t) => { const p = go(t); lens(46); return [...by(p, -3.4, 1.5, 4.2), ...by(p, 0.2, 1.35, 0)]; }, over: (t) => { hud(true); if (paid < 0 && mission.done > done) paid = t; if (paid >= 0) toast($('msg').textContent, t, paid, 3); } };
-  } },
-  show1: { bars: 1.5, setup() {
-    g.show(true); show.value = 0.5; g.beacon.visible = false; mount(-300, -300, 0); settle(null, 3);
-    return { view: (t, k) => { lens(52); return [...V([-560, 120, -330], [-500, 150, -230], k), ...V([200, 190, 60], [230, 200, 80], k)]; }, over: (t) => { shade(0.4); caption('整点，整条江亮给你看', t, 0.2, 3.5); } };
-  } },
-  show2: { bars: 1.5, setup() {
-    g.show(true); show.value = 1; g.beacon.visible = false; mount(-300, -300, 0); settle(null, 2);
-    return { view: (t, k) => { lens(48); return [...V([130, 250, 640], [-20, 290, 620], k), ...V([400, 300, 160], [350, 310, 130], k)]; }, over: () => {} };
-  } },
-  end: { bars: 3, setup() {
-    g.show(true); show.value = 1; g.beacon.visible = false; mount(-1040, -180, 0); settle(null, 6);
-    return { view: (t, k) => { lens(mix(40, 46, ease(k))); return [...V([-985, 5, -150], [-1000, 11, -150], ease(k)), ...V([-60, 165, -70], [-60, 190, -70], ease(k))]; },
-      over: (t) => { const k = ease((t - 0.5) / 0.6); black(0.32 * k); text(TITLE, W / 2, H * 0.4, 138, { w: 700, a: k, align: 'center', space: 8, blur: 36 }); text('电脑打开就能玩', W / 2, H * 0.4 + 92, 40, { a: ease((t - 1.1) / 0.5), align: 'center', space: 6, w: 500 });
-        text('modu.aibibi.app', W / 2, H * 0.4 + 172, 58, { a: ease((t - 1.5) / 0.5), align: 'center', color: '#ffc21a', w: 700, space: 2 });
-        text('地图 © OpenStreetMap contributors (ODbL) · 人物 Microsoft Rocketbox · 材质 Poly Haven', W / 2, H - 44, 20, { a: 0.75 * ease((t - 1.5) / 0.5), align: 'center', w: 400 }); black((t - 6.3) / 0.8); } };
-  } },
+  river: { secs: 6, setup() { scene(); return fly([[-960, 2.5, -40], [-770, 7, -110], [-590, 48, -170]], [[-150, 95, -210], [-90, 120, -170], [-20, 165, -120]], [40, 50]); } },
+  rider: { secs: 4, setup() { const go = ride(bundN(), 300, (t) => 0.6 * t + 0.8 * t * t, 4); return follow(go, [[1.6, 0.35, 3.5], [2.1, 0.8, 2.4], [2, 1.55, 1.5]], [[0, 0.75, 0.4], [0, 1, 0.3], [0, 1.4, 0]], [38, 38]); } },
+  around: { secs: 5, setup() { const go = ride(bundS(), 235, 9.5, 5); return follow(go, [[1.4, 1.1, 4.6], [-3, 1.3, 3.2], [-4.2, 1.7, -0.8], [-1.6, 2.1, -5]], [[0, 1.2, 0], [0, 1.2, 0], [0, 1.3, 0.6], [0, 1.6, 5]], [44, 52]); } },
+  side: { secs: 3.5, setup() { const go = ride(bundS(), 420, 11, 3.5); return follow(go, [[-8, 1.1, 4], [-6.5, 1.5, -1.5]], [[0, 1.6, 1.4], [0, 2, 1]], [42, 42], 0.2); } },
+  crane: { secs: 5, setup() { const go = ride(bundS(), 470, 9.5, 5); return follow(go, [[-0.8, 1.2, -4.2], [-2, 5, -8], [-6, 27, -17]], [[0, 1.5, 6], [0, 2.4, 9], [-8, 9, 42]], [50, 58], 0.8); } },
+  clock: { secs: 4, setup() { scene(); return fly([[-1215, 58, -48], [-1206, 78, -62], [-1196, 100, -78]], [[-1100, 74, -96], [-1080, 80, -108], [-1040, 86, -124]], [46, 46]); } },
+  bridge: { secs: 4.5, setup() { const go = ride(line([[-1092, -731], [-1086.4, -759.2], [-1057.7, -863.7]], 2.2), 24, 9.5, 4.5); return follow(go, [[-2.4, 0.8, 5], [0.4, 1.6, 7], [2.2, 4.6, 10]], [[0, 1.4, 0], [0, 2.4, -3], [0, 3.6, -8]], [52, 58]); } },
+  walk: { secs: 4, setup() { scene(); return fly([[-1005, 1.75, -50], [-1010, 1.8, -92]], [[-800, 22, -140], [-700, 40, -190]], [44, 40], 0.2); } },
+  pearl: { secs: 4, setup() { scene(); return orbit([-165, -432], 172, 118, 400, 300, 60, 150, [[-165, 175, -432], [-165, 215, -432]], [54, 54]); } },
+  foot: { secs: 3, setup() { scene(); return fly([[-146, 2, -318], [-158, 5, -362]], [[-165, 60, -431], [-165, 175, -431]], [62, 66], 0.6); } },
+  century: { secs: 5, setup() { const go = ride(century(), 272, 11, 5); return follow(go, [[-1.6, 0.7, -3.8], [-0.4, 1.3, -5], [1, 2.6, -7]], [[0.6, 3.4, 14], [0.8, 5, 14], [0.4, 6.4, 14]], [58, 58]); } },
+  lights: { secs: 4.5, setup() { scene(0.3); return fly([[-590, 95, -360], [-520, 140, -260], [-430, 185, -150]], [[180, 170, 40], [220, 190, 80], [280, 215, 110]], [54, 50]); } },
+  tower: { secs: 5, setup() { scene(1); return orbit([412, 273], 205, 100, 330, 250, 190, 520, [[412, 270, 240], [412, 420, 240], [412, 520, 255]], [54, 62]); } },
+  last: { secs: 7, setup() { scene(1); return fly([[-560, 80, -190], [-790, 40, -165], [-990, 7, -150]], [[-40, 150, -100], [-40, 155, -90], [-50, 165, -80]], [56, 46], 0.7); } },
 };
 
 const post = (path, name, body) => fetch(`${HOST}/${path}?name=${name}`, { method: 'POST', body }).then((r) => r.text());
 const jpeg = (q) => new Promise((r) => canvas.toBlob(r, 'image/jpeg', q));
-function paint(shot, t, k, dt) {
-  const v = shot.view(t, k);
-  if (v) g.tick(dt, v); else g.tick(dt);
-  c.drawImage(g.renderer.domElement, 0, 0, W, H);
-  shot.over(t, k);
+const BLUR = 5, SHUTTER = 0.45; // sub-frames blended per frame, and the part of the frame they span
+function draw(view, t, secs, dt, a = 1) {
+  const eye = view(t, clamp(t / secs)), b = player.car;
+  b.x -= Math.sin(b.h) * b.v * dt; b.z -= Math.cos(b.h) * b.v * dt; // the tick rolls it forward again, onto its mark
+  g.tick(dt, eye); c.globalAlpha = a; c.drawImage(g.renderer.domElement, 0, 0, W, H); c.globalAlpha = 1;
 }
-/** `n` stills spread over a shot, stepping coarsely in between. */
 export async function stills(name, n = 3) {
-  size(1); const s = SHOTS[name], T = s.bars * BAR, shot = s.setup(), all = Math.round(T * 20);
-  const want = new Set(Array.from({ length: n }, (_, i) => Math.round((all - 1) * ((i + 0.5) / n))));
-  let j = 0;
-  for (let i = 0; i < all; i++) { paint(shot, i / 20, i / all, 1 / 20); if (want.has(i)) await post('still', `${name}-${j++}`, await jpeg(0.85)); }
+  size(1); const { secs, setup } = SHOTS[name], view = setup(), all = Math.round(secs * 20);
+  const want = Array.from({ length: n }, (_, i) => Math.round((all - 1) * i / (n - 1)));
+  for (let i = 0; i < 4; i++) draw(view, 0, secs, 1e-4);
+  for (let i = 0; i < all; i++) { draw(view, i / 20, secs, 1 / 20); if (want.includes(i)) await post('still', `${name}-${want.indexOf(i)}`, await jpeg(0.85)); }
 }
 export async function render(name, k = 1.5) {
-  size(k); const s = SHOTS[name], shot = s.setup(), all = Math.round(s.bars * BAR * FPS);
-  for (let i = 0; i < 4; i++) paint(shot, 0, 0, 1e-4); // reflections lag a frame behind a cut
-  for (let i = 0; i < all; i++) { paint(shot, i / FPS, i / all, 1 / FPS); await post('frame', name, await jpeg(0.96)); window.filmState = `${name} ${i + 1}/${all}`; }
+  size(k); const { secs, setup } = SHOTS[name], view = setup(), all = Math.round(secs * FPS);
+  for (let i = 0; i < 4; i++) draw(view, 0, secs, 1e-4); // reflections lag a frame behind a cut
+  for (let i = 0; i < all; i++) {
+    for (let b = 0; b < BLUR; b++) draw(view, (i + (b / BLUR) * SHUTTER) / FPS, secs, (b ? SHUTTER / BLUR : 1 - SHUTTER * (BLUR - 1) / BLUR) / FPS, 1 / (b + 1));
+    await post('frame', name, await jpeg(0.97)); window.filmState = `${name} ${i + 1}/${all}`;
+  }
   return post('end', name);
 }

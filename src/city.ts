@@ -188,6 +188,8 @@ class Facades {
         .replace('#include <color_fragment>', FACADE_COLOR)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .06, glassy);')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glow;')
+        // a pixel on a grazing edge can come out infinite, and bloom turns that one pixel into a white ball
+        .replace('#include <opaque_fragment>', 'if (!(dot(outgoingLight, vec3(1.)) < 1e4)) outgoingLight = vec3(0.);\noutgoingLight = min(outgoingLight, vec3(6.));\n#include <opaque_fragment>')
         .replace('#include <fog_fragment>', `#include <fog_fragment>
           { float md = length(vWp - cameraPosition); gl_FragColor.rgb += vec3(.026, .022, .032) * exp(-max(vWp.y, 0.) / 85.) * (1. - exp(-md * md / 1.6e6)) + GLOW * cityGlow(cameraPosition, (vWp - cameraPosition) / md, md); }`); // light-soaked river haze
     };
