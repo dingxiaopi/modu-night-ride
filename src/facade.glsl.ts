@@ -26,17 +26,17 @@ float scallop(float u, float h, float gap){ float d = (fract(u / gap) - .5) * ga
 // A standing or seated figure, x from its axis, y above the floor.
 float figure(vec2 q, float tall){ return max(step(length((q - vec2(0., tall - .13)) * vec2(1.15, 1.)), .125), step(abs(q.x), .2 - .07 * step(q.y, tall * .5)) * step(q.y, tall - .29) * step(0., q.y)); }
 // Street shop behind its window: groceries, a noodle house or a boutique.
-vec3 shop(vec2 o, vec3 v, vec3 size, float si, float seed, vec3 tone){
+vec3 shop(vec2 o, vec3 v, vec3 size, float si, float seed, vec3 tone, uint n){
   v += vec3(1e-4); v.z = max(v.z, .02);
   vec3 t3 = (vec3(v.x > 0. ? size.x : 0., v.y > 0. ? size.y : 0., size.z) - vec3(o, 0.)) / v; float t = min(t3.x, min(t3.y, t3.z)); vec3 p = vec3(o, 0.) + v * t, c;
-  uint n = uint(floor(h21(vec2(si, seed + 2.)) * 32.)); float hue = h21(vec2(si, seed + 6.)); bool food = ((0xB864063Fu >> n) & 1u) == 1u, grocer = ((0x69C0u >> n) & 1u) == 1u; // the trade on the sign: bits index SHOPS in city.ts
+  float hue = h21(vec2(si, seed + 6.)); bool food = n < 32u ? ((0xB864063Fu >> n) & 1u) == 1u : ((0x0843u >> (n - 32u)) & 1u) == 1u, grocer = n < 32u ? ((0x69C0u >> n) & 1u) == 1u : ((0x0090u >> (n - 32u)) & 1u) == 1u; // the trade on the sign: bits index SHOPS in city.ts
   vec3 wall = grocer ? vec3(.52, .53, .52) : food ? mix(vec3(.34, .2, .11), vec3(.42, .34, .24), step(.5, hue)) : mix(vec3(.42, .39, .36), vec3(.2, .22, .23), step(.5, hue));
   if (t == t3.y && v.y > 0.) { vec2 q = fract(p.xz / 1.5) - .5; c = grocer ? vec3(.34) + 2.2 * step(abs(q.x), .06) * step(abs(q.y), .42) : wall * .3 + 3. * smoothstep(.09, .05, length(q)); }
   else if (t == t3.y) { vec2 q = (fract(p.xz / 1.5) - .5) * 1.5; c = (grocer ? vec3(.4) : food ? vec3(.22, .15, .1) : vec3(.3, .27, .24)) * (.45 + .6 * exp(-dot(q, q) * 3.)) * (.8 + .2 * step(.03, min(fract(p.x * 1.6), fract(p.z * 1.6)))); }
   else { bool back = t == t3.z; float u = back ? p.x : p.z, h = size.y - p.y; vec3 base = wall; vec2 g = vec2(u * 6., p.y * 2.3), gi = floor(g), gf = fract(g); float id = h21(gi + si * 7. + (back ? 0. : 31.));
     vec3 goods = mix(vec3(.5, .45, .4) * (.3 + id), .06 + .7 * vec3(h21(gi + si), h21(gi + si + 3.), h21(gi + si + 8.)), grocer ? .6 : .22);
     if (grocer) base = p.y < 2.2 ? mix(vec3(.12), goods * .8, step(.12, gf.x) * step(.14, gf.y) * step(gf.y, .5 + .45 * id)) : base;
-    else if (food) base = back && p.y > 1.7 && p.y < 2.5 && abs(p.x - 3.) < 2.1 ? mix(vec3(.5, .06, .04), vec3(.85, .7, .4), step(.5, fract(p.x * 1.4)) * step(.25, fract(p.y * 6.)) * step(.35, h21(floor(p.xy * vec2(9., 6.))))) : base * (.8 + .2 * step(.06, fract(u * 2.5))) * (p.y < 1. ? .6 : 1.); // menu boards over panelling
+    else if (food) base = back && p.y > 1.7 && p.y < 2.5 && abs(p.x - size.x * .5) < 2.1 ? mix(vec3(.5, .06, .04), vec3(.85, .7, .4), step(.5, fract(p.x * 1.4)) * step(.25, fract(p.y * 6.)) * step(.35, h21(floor(p.xy * vec2(9., 6.))))) : base * (.8 + .2 * step(.06, fract(u * 2.5))) * (p.y < 1. ? .6 : 1.); // menu boards over panelling
     else base = p.y > .5 && p.y < 1.75 && fract(u / 2.) > .2 ? mix(goods * .7, vec3(.05), step(.75, fract(u * 5.))) : base; // rails of clothes
     c = base * (.34 + 1.05 * scallop(u, h, 1.5)); }
   c *= 1. - .05 * p.z;
@@ -293,8 +293,9 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
       else if (t == t3.y) c = vec3(.3, .27, .23) * (.5 + .5 * smoothstep(.6, .1, length(fract(p.xz / 1.6) - .5))) * (.75 + .25 * step(.03, min(fract(p.x), fract(p.z))));
       else if (t == t3.z) { c = lobby ? vec3(.42, .3, .19) * (.7 + .5 * step(.06, fract(p.x / .8))) : vec3(.5, .47, .43); c *= .3 + 1.1 * scallop(p.x, 5. - p.y, 1.6); if (!lobby) c = mix(c, mix(vec3(.16, .13, .1), vec3(.62, .55, .46), h21(floor(p.xy * vec2(4.8, 1.4)))) * mix(vec3(1.), vec3(h21(vec2(si, 7.)), h21(vec2(si, 8.)), h21(vec2(si, 9.))), .3), step(.15, fract(p.x * 1.6)) * step(.3, fract(p.y * 1.4)) * step(p.y, 2.9)); }
       else c = vec3(.4, .36, .31) * (.3 + 1.1 * scallop(p.z, 5. - p.y, 1.6));
+      if (!lobby) c = shop(m2, vt, vec3(8., 4.1, 7.), si, seed, vec3(1.15), 32u + uint(floor(h21(vec2(si, seed + 2.)) * 16.)));
       vec3 ds = vec3(m2, 0.) + v3 * (2.2 / v3.z); // reception desk, or display tables
-      if (v3.z * t > 2.2 && ds.x > 0. && ds.x < 8. && ds.y > 0.) { float a = lobby ? step(abs(ds.x - 4.), 1.5) * step(ds.y, 1.1) : step(.3, fract(ds.x / 2.)) * step(ds.y, .85); c = mix(c, lobby ? vec3(.5, .38, .25) * (.4 + 1.2 * step(.95, ds.y)) : vec3(.3, .28, .26), a);
+      if (lobby && v3.z * t > 2.2 && ds.x > 0. && ds.x < 8. && ds.y > 0.) { float a = lobby ? step(abs(ds.x - 4.), 1.5) * step(ds.y, 1.1) : step(.3, fract(ds.x / 2.)) * step(ds.y, .85); c = mix(c, lobby ? vec3(.5, .38, .25) * (.4 + 1.2 * step(.95, ds.y)) : vec3(.3, .28, .26), a);
         vec2 gi = floor(vec2(ds.x * 4., 0.)); c = mix(c, (.2 + .5 * h21(gi + si)) * mix(vec3(1., .9, .78), vec3(h21(gi + 4.), .6, h21(gi + 9.)), .35), (lobby ? 0. : 1.) * step(.3, fract(ds.x / 2.)) * step(.85, ds.y) * step(ds.y, .95 + .35 * h21(gi + 2.)) * step(.2, fract(ds.x * 4.))); }
       float post = max(max(max(bar(m.x, 2., .025, fw.x), bar(m.x, 6., .025, fw.x)), bar(m.x, 4., .03, fw.x)), bar(m.y, 2.6, .025, fw.y));
       glow += c * tone * open * (1. - post) * .85; glassy = open * (1. - post); wall = mix(wall, vec3(.02), open * (1. - post)); wall = mix(wall, vec3(.3, .31, .33), open * post);
@@ -307,7 +308,7 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
       wall = vec3(.09, .085, .08) * (.7 + .3 * plaster); glassy = 0.; glow = vec3(0.);
       float open = box(m, vec2(.25, .35), vec2(5.75, 2.95), fw); vec2 m2 = m + vt.xy / vt.z * .15;
       vec3 tone = mix(vec3(1., .78, .52), vec3(.85, .95, 1.), step(.65, h21(vec2(si, 3.))));
-      vec3 in3 = k > .5 ? shop(m2, vt, vec3(bay, 3.2, 6.), si, seed, tone) : vec3(0.);
+      vec3 in3 = k > .5 ? shop(m2, vt, vec3(bay, 3.2, 6.), si, seed, tone, uint(floor(h21(vec2(si, seed + 2.)) * 32.))) : vec3(0.);
       float post = max(max(bar(m.x, 2.1, .04, fw.x), bar(m.x, 3.9, .04, fw.x)), bar(m.y, 2.45, .03, fw.y));
       glow += in3 * open * (1. - post) * .8; glassy = open * (1. - post);
       if (k < .5) { float sh = step(.5, fract(m.y * 9.)); wall = mix(wall, vec3(.22, .23, .24) * (.7 + .3 * sh), open); glow *= 0.; glassy = 0.; } // roller shutter
