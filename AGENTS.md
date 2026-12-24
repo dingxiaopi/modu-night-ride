@@ -14,6 +14,8 @@ npx tsc --noEmit                    # 类型检查
 npm run build                       # 类型检查加打包
 npm run map                         # 重新生成 public/map.json
 ```
+线上地址是 `https://modu.aibibi.app`，用 `npm run deploy` 发布，配置在 `wrangler.jsonc`。`aibibi.app` 主域名是另一个网站，不要改动。发布前先征得所有者同意。
+
 重新转换人物需要 Blender：`Blender -b -P scripts/build-people.py -- <Rocketbox 素材目录> public/people`。
 
 ## 结构

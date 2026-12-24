@@ -2,6 +2,8 @@
 
 以上海外滩和陆家嘴为舞台的 3D 开放世界网页游戏原型。你是一名外卖骑手：送餐、抢车、躲警察，在夜里的黄浦江两岸跑单。
 
+**在线试玩：https://modu.aibibi.app** （需要电脑，首次加载约 25 MB）
+
 用 Three.js + TypeScript 写成，打开浏览器就能玩。街道和建筑布局来自 OpenStreetMap 真实数据，楼、车、船、树都由代码生成。
 
 ![从外滩看陆家嘴](docs/images/bund.jpg)
@@ -19,6 +21,7 @@ npm install
 npm run dev      # 开发，按终端提示打开网址
 npm run build    # 类型检查并打包到 dist/
 npm run map      # 由 data/osm-raw.json 重新生成 public/map.json
+npm run deploy   # 打包并发布到 Cloudflare（需要域名所有者的账号）
 ```
 
 ## 操作

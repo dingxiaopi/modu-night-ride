@@ -25,3 +25,5 @@ body > div, #map { position: fixed; text-shadow: 0 1px 4px #000; }
 #start:hover { background: #ffd35a; }
 body.shot > div:not(#credit), body.shot #map { display: none; }
 #start:disabled { background: #7a6a3a; cursor: wait; }
+.touch { display: none; color: #ffc21a; }
+@media (hover: none) and (pointer: coarse) { .touch { display: block; } }
