@@ -8,7 +8,7 @@ import { Graph, type CityMap, type P2 } from './nav';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
 import { signalState } from './street';
-import { loadPeople, makeCar, makePerson, SPECS, type CarKind } from './models';
+import { loadPeople, makeCar, makePerson, SPECS, type Act, type CarKind } from './models';
 import './style.css';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -97,7 +97,7 @@ interface Car {
   kind: CarKind; x: number; z: number; h: number; v: number; hp: number; driver: 'none' | 'ai' | 'cop' | 'player';
   group: THREE.Group; siren: THREE.Mesh[]; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number;
 }
-interface Ped { x: number; z: number; h: number; way: P2[]; i: number; dir: number; speed: number; panic: number; down: number; side: number; phase: number; tourist: boolean; still: number | null; m: ReturnType<typeof makePerson> }
+interface Ped { x: number; z: number; h: number; way: P2[]; i: number; dir: number; speed: number; panic: number; down: number; side: number; phase: number; tourist: boolean; still: number | null; act: Act; mate: Ped | null; leads: boolean; paired: boolean; late: number; m: ReturnType<typeof makePerson> }
 const cars: Car[] = [], peds: Ped[] = [];
 
 function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver']) {
@@ -149,29 +149,83 @@ const wet = (x: number, z: number) => map.water.some((r) => {
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < ((r[j][0] - r[i][0]) * (z - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
   return c;
 });
-function placePed(p: Ped, min: number, max: number) {
+/** On a carriageway: fine to cross, not to stand on. */
+const onRoad = (x: number, z: number) => map.roads.some((r) => r.p.some((b, i) => {
+  if (!i) return false;
+  const a = r.p[i - 1], dx = b[0] - a[0], dz = b[1] - a[1], t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+  return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < r.w / 2 + 0.6;
+}));
+const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
+const dry = (x: number, z: number) => { const q = { x, z }; walls.resolve(q, 0.35); return Math.hypot(q.x - x, q.z - z) < 0.05 && !wet(x, z); };
+const pairs = (p: Ped) => !!p.mate && p.paired && p.mate.paired;
+/** Sends the companion along, `x`/`z` away from `p`. */
+function join(p: Ped, x: number, z: number, h: number, still: number | null, act: Act) {
+  const o = p.mate!;
+  Object.assign(o, { x, z, h, still, act, way: p.way, i: p.i, dir: p.dir, side: p.side, panic: 0, down: 0, paired: true });
+  p.paired = true;
+}
+function placePed(p: Ped, min: number, max: number, alone = false) {
+  if (p.mate) p.paired = p.mate.paired = false;
+  // a companion comes along unless the player could see them vanish
+  const both = !alone && p.leads && !!p.mate && (distMe(p.mate) > 60 || min < 20);
   p.still = null;
+  p.act = 'idle';
   if (p.tourist) for (let k = 0; k < 60; k++) { // sightseers line the balustrade when the river is close
     const v = street.views[Math.floor(Math.random() * street.views.length)], d = Math.hypot(v.x - me().x, v.z - me().z);
-    if (d < min * 0.4 || d > max || peds.some((o) => o !== p && o.still !== null && Math.hypot(o.x - v.x, o.z - v.z) < 1.2)) continue;
-    const h = v.h + rnd(-0.5, 0.5);
-    Object.assign(p, { x: v.x, z: v.z, h, still: h, panic: 0, down: 0 });
+    if (d < min * 0.4 || d > max || peds.some((o) => o !== p && o.still !== null && Math.hypot(o.x - v.x, o.z - v.z) < 1.4)) continue;
+    const fx = Math.sin(v.h), fz = Math.cos(v.h), h = v.h + rnd(-0.5, 0.5);
+    Object.assign(p, { x: v.x, z: v.z, h, still: h, panic: 0, down: 0, act: pick(['look', 'look', 'text', 'photo', 'photo', 'call'] as const) });
+    if (!both) return;
+    if (Math.random() < 0.45) { // one poses with the skyline behind, the other takes the picture
+      const x = v.x - fx * 2.3, z = v.z - fz * 2.3;
+      if (!dry(x, z)) continue;
+      Object.assign(p, { h: v.h + Math.PI, still: v.h + Math.PI, act: 'idle' });
+      join(p, x, z, v.h, v.h, 'photo');
+    } else {
+      const x = v.x + fz * 1.05 - fx * 0.15, z = v.z - fx * 1.05 - fz * 0.15, a = Math.atan2(x - v.x, z - v.z);
+      if (!dry(x, z) || peds.some((o) => o !== p && o !== p.mate && o.still !== null && Math.hypot(o.x - x, o.z - z) < 0.9)) continue;
+      Object.assign(p, { h: a, still: a, act: 'talk' });
+      join(p, x, z, a + Math.PI, a + Math.PI, 'listen');
+    }
     return;
   }
-  for (let k = 0; k < 200; k++) {
-    const w = pedWays[Math.floor(Math.random() * pedWays.length)], i = Math.floor(Math.random() * (w.p.length - 1));
-    const [x, z] = w.p[i], d = Math.hypot(x - me().x, z - me().z);
-    if (d < min || d > max || wet(x, z) || wet(x + w.o, z)) continue;
-    Object.assign(p, { x: x + w.o, z, way: w.p, i: i + 1, dir: 1, side: Math.random() < 0.5 ? w.o : -w.o, panic: 0, down: 0 });
+  p.act = 'idle';
+  p.still = null;
+  const stand = !alone && Math.random() < 0.3;
+  for (let k = 0; k < 300; k++) {
+    const w = pick(pedWays), i = Math.floor(Math.random() * (w.p.length - 1)), a = w.p[i], b = w.p[i + 1];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = l > 12 ? rnd(0.25, 0.75) : 0, side = Math.random() < 0.5 ? w.o : -w.o;
+    const nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l, x = a[0] + (b[0] - a[0]) * t + nx * side, z = a[1] + (b[1] - a[1]) * t + nz * side, d = Math.hypot(x - me().x, z - me().z);
+    if (d < min || d > max || wet(x, z) || wet(a[0], a[1])) continue;
+    const dir = Math.random() < 0.5 ? 1 : -1, along = Math.atan2((b[0] - a[0]) * dir, (b[1] - a[1]) * dir);
+    if (stand && k < 150) { // waiting, on the phone or chatting at the edge of the pavement
+      if (!dry(x, z) || onRoad(x, z)) continue;
+      const h = Math.atan2(-nx * side, -nz * side) + rnd(-0.7, 0.7);
+      Object.assign(p, { x, z, h, still: h, way: w.p, i: i + 1, dir: 1, side, panic: 0, down: 0, act: pick(['text', 'text', 'call', 'look'] as const) });
+      if (both) {
+        const x2 = x + Math.sin(along) * 1.05, z2 = z + Math.cos(along) * 1.05;
+        if (!dry(x2, z2) || onRoad(x2, z2)) continue;
+        Object.assign(p, { h: along, still: along, act: 'talk' });
+        join(p, x2, z2, along + Math.PI, along + Math.PI, 'listen');
+      }
+      return;
+    }
+    Object.assign(p, { x, z, h: along, way: w.p, i: dir > 0 ? i + 1 : i, dir, side, panic: 0, down: 0, act: both || alone ? 'idle' : pick(['idle', 'idle', 'idle', 'idle', 'text', 'call'] as const) });
+    if (both) join(p, x + Math.cos(along) * 0.7, z - Math.sin(along) * 0.7, along, null, 'idle');
     return;
   }
 }
+// In every twelve: a pair and two singles by the river, a pair and six singles in the streets.
 for (let i = 0; i < PEDS; i++) {
-  const p: Ped = { tourist: i % 4 === 0, still: null, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 0, dir: 1, speed: rnd(1.1, 1.7), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m: makePerson('civilian') };
-  scene.add(p.m.group);
+  const k = i % 12, m = makePerson('civilian');
+  const p: Ped = { tourist: k < 4, still: null, act: 'idle', mate: k === 1 || k === 5 ? peds[i - 1] : null, leads: k === 0 || k === 4, paired: false, late: 0, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 0, dir: 1, speed: m.pace * rnd(0.92, 1.1), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m };
+  if (p.mate) p.mate.mate = p;
+  m.carry(Math.random() < 0.3);
+  scene.add(m.group);
   peds.push(p);
-  placePed(p, 5, 170);
 }
+for (const p of peds) if (p.leads || !p.mate) placePed(p, 5, 170);
+for (const p of peds) if (p.mate && !p.paired) placePed(p, 5, 170);
 
 // ---- input
 const keys = new Set<string>();
@@ -240,8 +294,8 @@ function toggleCar() {
   if (near.driver === 'ai') crime(1, '当街抢车');
   if (near.driver === 'cop') crime(3, '抢夺警车');
   if (near.driver !== 'none') {
-    const p = peds.filter((q) => !q.tourist).reduce((a, b) => (distMe(a) > distMe(b) ? a : b)); // the evicted driver runs off
-    placePed(p, 0, 400);
+    const p = peds.filter((q) => !q.tourist && !q.down).reduce((a, b) => (distMe(a) > distMe(b) ? a : b)); // the evicted driver runs off
+    placePed(p, 0, 400, true);
     Object.assign(p, { x: near.x + Math.cos(near.h) * 1.8, z: near.z - Math.sin(near.h) * 1.8, panic: 9 });
   }
   near.driver = 'player';
@@ -439,7 +493,7 @@ function updatePed(p: Ped, dt: number) {
     if (p.down <= 0) placePed(p, 60, 170);
     return;
   }
-  if (distMe(p) > 190) placePed(p, 70, 170);
+  if (distMe(p) > 190 && (p.leads || !pairs(p))) placePed(p, 70, 170);
   p.panic = Math.max(0, p.panic - dt);
   for (const c of cars) {
     const dx = p.x - c.x, dz = p.z - c.z, d2 = dx * dx + dz * dz;
@@ -448,18 +502,35 @@ function updatePed(p: Ped, dt: number) {
     const f = dx * Math.sin(c.h) + dz * Math.cos(c.h), s = dx * Math.cos(c.h) - dz * Math.sin(c.h);
     if (Math.abs(f) < SPECS[c.kind].len / 2 + 0.2 && Math.abs(s) < SPECS[c.kind].r + 0.1 && Math.abs(c.v) > 5) {
       p.down = 7;
+      p.paired = false;
       if (c.driver === 'player') { money = Math.max(0, money - 50); crime(wanted + 1, '撞倒行人'); }
       return;
     }
   }
-  let sp = p.speed;
+  let sp = p.speed, act = p.act;
+  const mate = pairs(p) ? p.mate! : null;
   if (p.panic) {
     sp = 4.6;
+    act = 'idle';
+    p.paired = false; // the company breaks up
+    if (p.act === 'talk' || p.act === 'listen' || p.act === 'photo') p.act = 'look';
     const away = Math.atan2(p.x - me().x, p.z - me().z);
     p.h += wrap(away - p.h) * Math.min(1, dt * 6);
   } else if (p.still !== null) {
     sp = 0;
-    p.h += wrap(p.still + Math.sin(time.value * 0.13 + p.phase * 9) * 0.35 - p.h) * Math.min(1, dt);
+    if (p.act === 'talk' || p.act === 'listen') {
+      if (!mate) act = 'look';
+      else act = (Math.sin(time.value * 0.45 + (p.leads ? p : mate).phase * 5) > 0) === p.leads ? 'talk' : 'listen'; // they take turns
+    }
+    const sway = act === 'look' ? 0.35 : mate || act === 'photo' ? 0.04 : 0.15;
+    p.h += wrap(p.still + Math.sin(time.value * 0.13 + Math.abs(p.phase) * 9) * sway - p.h) * Math.min(1, dt);
+  } else if (mate && !p.leads && mate.still === null) { // walks beside a friend
+    const tx = mate.x + Math.cos(mate.h) * 0.7, tz = mate.z - Math.sin(mate.h) * 0.7, ahead = (tx - p.x) * Math.sin(mate.h) + (tz - p.z) * Math.cos(mate.h);
+    if (Math.hypot(tx - p.x, tz - p.z) > 6) p.paired = false;
+    sp = clamp(mate.speed + ahead * 1.2, 0.3, 2.6);
+    const across = (tx - p.x) * Math.cos(mate.h) - (tz - p.z) * Math.sin(mate.h);
+    p.h += wrap(mate.h + clamp(across, -0.6, 0.6) - p.h) * Math.min(1, dt * 5);
+    p.i = mate.i; p.dir = mate.dir; p.side = mate.side;
   } else {
     const a = p.way[p.i - p.dir], b = p.way[p.i];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, side = p.side * p.dir, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l;
@@ -474,7 +545,9 @@ function updatePed(p: Ped, dt: number) {
   p.x += Math.sin(p.h) * sp * dt;
   p.z += Math.cos(p.h) * sp * dt;
   walls.resolve(p, 0.3);
-  if (distMe(p) < 70 || (p.phase = -p.phase) > 0) p.m.move(sp, distMe(p) < 70 ? dt : dt * 2);
+  const eye = Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
+  p.m.lod(eye);
+  if ((p.late += dt) > (eye < 35 ? 0 : eye < 70 ? 0.03 : 0.06)) { p.m.move(sp, p.late, act); p.late = 0; } // fewer poses per second in the distance
   p.m.group.rotation.set(0, p.h, 0);
   p.m.group.position.set(p.x, 0, p.z);
   p.m.group.visible = !!shot || distMe(p) < 150;

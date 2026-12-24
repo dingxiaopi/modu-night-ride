@@ -107,41 +107,49 @@ export function makeCar(kind: CarKind) {
 }
 
 // ---- people
-interface Gait { idle: THREE.AnimationClip; walk: THREE.AnimationClip; run: THREE.AnimationClip; sit: THREE.AnimationClip; walkSpeed: number; runSpeed: number }
-const RIDER = 'Male_Adult_10';
-const CIVILIANS = ['Male_Adult_09', 'Male_Adult_02', 'Business_Male_01', 'Business_Male_02', 'Business_Male_06', 'Business_Female_03', 'Female_Adult_03', 'Female_Adult_05', 'Female_Adult_11', 'Female_Adult_12', 'Male_Adult_04', 'Male_Adult_14'];
-const OFFICER = 'Police_Male_03', TINTS = [0xffffff, 0xffffff, 0xc9d4e6, 0xe8d2c0, 0xb9c4b4, 0xd8c4d2, 0x9aa0ac];
-const avatars = new Map<string, THREE.Object3D>(), gaits: Record<string, Gait> = {};
-const HIP = 'Bip01.position';
+/** What someone is doing. `text` and `call` also work while walking. */
+export type Act = 'idle' | 'look' | 'text' | 'call' | 'talk' | 'listen' | 'photo';
+type Sex = 'm' | 'f';
+const CIVILIANS = ['m01', 'f01', 'm03', 'f03', 'm05', 'f04', 'm04', 'f02', 'm07', 'f06', 'm08', 'f05', 'm09', 'f08', 'm06', 'f07', 'm02'];
+const avatars = new Map<string, THREE.Object3D>(), clips = new Map<string, THREE.AnimationClip>(), speeds = new Map<string, number>();
+const HIP = 'Bip01.position', WALKS = ['walk', 'walk2', 'stroll'];
 
-/** Keeps rotations plus hip motion, and turns forward travel into an in-place cycle. */
+/** Turns forward travel into an in-place cycle and returns its speed. */
 function prepare(clip: THREE.AnimationClip) {
-  clip.tracks = clip.tracks.filter((t) => (t.name.endsWith('.quaternion') && !t.name.includes('Nub')) || t.name === HIP);
   const hip = clip.tracks.find((t) => t.name === HIP);
-  let speed = 0;
-  if (hip) {
-    const v = hip.values, n = hip.times.length, dz = v[(n - 1) * 3 + 2] - v[2];
-    speed = dz / clip.duration;
-    for (let i = 0; i < n; i++) v[i * 3 + 2] -= speed * hip.times[i];
+  if (!hip) return 0;
+  const v = hip.values, n = hip.times.length, speed = (v[(n - 1) * 3 + 2] - v[2]) / clip.duration;
+  for (let i = 0; i < n; i++) v[i * 3 + 2] -= speed * hip.times[i];
+  return speed;
+}
+
+/** The part of a clip that drives the bones in `mask`, or all the others. Parts add up to one whole pose. */
+function part(name: string, key: string, mask: RegExp, inside: boolean) {
+  const id = `${name}~${key}${inside ? '+' : '-'}`;
+  if (!clips.has(id)) {
+    const c = clips.get(name)!;
+    clips.set(id, new THREE.AnimationClip(id, c.duration, c.tracks.filter((t) => mask.test(t.name) === inside)));
   }
-  return { clip, speed };
+  return id;
 }
 
 export async function loadPeople(progress: (f: number) => void) {
-  const loader = new GLTFLoader(), url = (n: string) => `${import.meta.env.BASE_URL}people/${n}.glb`;
-  const clips = ['m_idle_breathe_01', 'm_walk_neutral_01', 'm_run_neutral_01', 'f_idle_breathe_01', 'f_walk_neutral_01', 'f_run_neutral_01', 'm_sit_chair_breathe_01'];
-  const names = [RIDER, OFFICER, ...CIVILIANS];
+  const loader = new GLTFLoader(), names = ['rider', 'officer', ...CIVILIANS];
   let done = 0;
-  const get = async (n: string) => { const g = await loader.loadAsync(url(n)); progress(++done / (clips.length + names.length)); return g; };
-  const [anim, body] = await Promise.all([Promise.all(clips.map(get)), Promise.all(names.map(get))]);
-  const c = anim.map((g) => prepare(g.animations[0]));
-  for (const [sex, k] of [['m', 0], ['f', 3]] as const) gaits[sex] = { idle: c[k].clip, walk: c[k + 1].clip, run: c[k + 2].clip, sit: c[6].clip, walkSpeed: c[k + 1].speed, runSpeed: c[k + 2].speed };
+  const get = async (n: string) => { const g = await loader.loadAsync(`${import.meta.env.BASE_URL}people/${n}.glb`); progress(++done / (names.length + 1)); return g; };
+  const [anims, ...body] = await Promise.all(['anims', ...names].map(get));
+  for (const c of anims.animations) {
+    clips.set(c.name, c);
+    if (/walk|stroll|run/.test(c.name)) speeds.set(c.name, prepare(c));
+  }
   body.forEach((g, i) => {
+    g.scene.updateMatrixWorld(true);
     g.scene.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
+      if (!(o instanceof THREE.SkinnedMesh)) return;
       const m = o.material as THREE.MeshStandardMaterial;
       m.metalness = 0;
       if (m.name.startsWith('opacity')) { m.transparent = false; m.alphaTest = 0.4; m.side = THREE.DoubleSide; }
+      o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.3).applyMatrix4(o.matrixWorld.clone().invert()); // spares a per-vertex computation for every copy
     });
     avatars.set(names[i], g.scene);
   });
@@ -167,29 +175,99 @@ function reach(upper: THREE.Object3D, fore: THREE.Object3D, hand: THREE.Object3D
   aim(fore, hand, target);
 }
 
-let next = 0;
-const dyed = new Map<string, THREE.MeshStandardMaterial>();
-export function makePerson(role: 'player' | 'civilian' | 'officer') {
-  const name = role === 'player' ? RIDER : role === 'officer' ? OFFICER : CIVILIANS[next++ % CIVILIANS.length], g = new THREE.Group(), model = cloneSkinned(avatars.get(name)!);
-  g.add(model);
-  if (role === 'civilian') { // vary clothing tone and height so repeats don't read as clones
-    const tint = TINTS[Math.floor(Math.random() * TINTS.length)];
-    model.scale.multiplyScalar(0.95 + Math.random() * 0.08);
-    if (tint !== 0xffffff) model.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      const dye = (m: THREE.MeshStandardMaterial) => {
-        if (!m.name.startsWith('body')) return m;
-        const key = m.uuid + tint;
-        if (!dyed.has(key)) { const d = m.clone(); d.color.multiply(new THREE.Color(tint)); dyed.set(key, d); }
-        return dyed.get(key)!;
-      };
-      o.material = Array.isArray(o.material) ? o.material.map(dye) : dye(o.material);
-    });
+const boneOf = (o: THREE.Object3D, n: string) => o.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('Bip01 ' + n))!;
+const where = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+/** World frame of a phone whose screen (+z) looks along `n`, with its top towards `up`. */
+function phoneFrame(at: THREE.Vector3, n: THREE.Vector3, up: THREE.Vector3) {
+  const z = n.clone().normalize(), y = up.clone().addScaledVector(z, -up.dot(z)).normalize();
+  return new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z).setPosition(at);
+}
+interface Grip { side: 'L' | 'R'; both: boolean; local: THREE.Matrix4 }
+const grips = new Map<string, Grip>();
+/** Finds the hand that holds the phone in a clip, and where the phone sits in it. Hands differ a little between avatars. */
+function grip(name: string, sex: Sex, act: 'text' | 'call') {
+  const id = name + act;
+  if (!grips.has(id)) {
+    const o = cloneSkinned(avatars.get(name)!), mixer = new THREE.AnimationMixer(o);
+    mixer.clipAction(clips.get(`${sex}_${act}`)!).play();
+    mixer.setTime(2);
+    o.updateMatrixWorld(true);
+    const head = where(boneOf(o, 'Head')).add(new THREE.Vector3(0, 0.09, 0.03));
+    const d = (s: string) => where(boneOf(o, `${s} Hand`)).distanceTo(head), side = d('L') < d('R') ? 'L' : 'R', hand = boneOf(o, `${side} Hand`);
+    const at = where(boneOf(o, `${side} Finger0`)).add(where(boneOf(o, `${side} Finger01`))).add(where(boneOf(o, `${side} Finger11`))).add(where(boneOf(o, `${side} Finger21`))).multiplyScalar(0.25);
+    const m = act === 'text' ? phoneFrame(at, head.clone().sub(at), new THREE.Vector3(0, 0.7, 0.7)) : phoneFrame(at, head.clone().sub(at).setY(0), new THREE.Vector3(0, 0.85, -0.5));
+    grips.set(id, { side, both: Math.abs(d('L') - d('R')) < 0.12, local: hand.matrixWorld.clone().invert().multiply(m) });
   }
-  const gait = gaits[name.includes('Female') ? 'f' : 'm'], mixer = new THREE.AnimationMixer(model);
-  const act = (['idle', 'walk', 'run', 'sit'] as const).map((k) => { const a = mixer.clipAction(gait[k]); a.play(); a.setEffectiveWeight(k === 'idle' ? 1 : 0); return a; });
-  mixer.setTime(Math.random() * 3);
-  const weight = [1, 0, 0, 0], bone = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n))!;
+  return grips.get(id)!;
+}
+
+// Hand-held things: one draw call each, shown only close to the camera.
+const painted = (g: THREE.BufferGeometry, c: number) => {
+  const n = g.index ? g.toNonIndexed() : g, k = new THREE.Color(c), a = new Float32Array(n.attributes.position.count * 3);
+  for (let i = 0; i < a.length; i += 3) k.toArray(a, i);
+  n.deleteAttribute('uv');
+  return n.setAttribute('color', new THREE.BufferAttribute(a, 3));
+};
+let phoneKit: [THREE.BufferGeometry, THREE.Material] | null = null, bagKit: [THREE.BufferGeometry[], THREE.Material] | null = null;
+function makePhone() {
+  phoneKit ??= [mergeGeometries([
+    painted(new RoundedBoxGeometry(0.074, 0.155, 0.009, 2, 0.004), 0x0b0c0e), painted(new THREE.PlaneGeometry(0.067, 0.146).translate(0, 0, 0.0052), 0x9fc4ea),
+    painted(new THREE.PlaneGeometry(0.056, 0.05).translate(0, 0.036, 0.0056), 0xf4f1ea), painted(new THREE.PlaneGeometry(0.056, 0.012).translate(0, -0.01, 0.0056), 0x5fb878),
+    painted(new THREE.PlaneGeometry(0.02, 0.026).rotateY(Math.PI).translate(-0.02, 0.055, -0.0052), 0x2a2d31),
+  ]), new THREE.MeshBasicMaterial({ vertexColors: true })];
+  return new THREE.Mesh(...phoneKit);
+}
+function makeBag() {
+  // paper shopping bags; the origin is the top of the handles
+  bagKit ??= [([[0xb08a5c, 0x7d5f3c], [0xe9e4da, 0x8f1d24], [0x1f3f3a, 0xc9b48a], [0xd98a86, 0xf3ece4]] as const).map(([paper, trim]) => mergeGeometries([
+    painted(new THREE.BoxGeometry(0.1, 0.3, 0.25).translate(0, -0.3, 0), paper), painted(new THREE.BoxGeometry(0.102, 0.05, 0.252).translate(0, -0.37, 0), trim),
+    painted(new THREE.BoxGeometry(0.088, 0.004, 0.238).translate(0, -0.149, 0), 0x2a2520),
+    ...[-1, 1].map((s) => painted(new THREE.TorusGeometry(0.055, 0.0035, 4, 10, Math.PI).rotateY(Math.PI / 2).scale(1, 2.5, 1).rotateZ(s * -0.32).translate(s * 0.045, -0.15, 0), trim)),
+  ])), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 })];
+  return new THREE.Mesh(bagKit[0][Math.floor(Math.random() * bagKit[0].length)], bagKit[1]);
+}
+
+let next = 0;
+const UP = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), N = new THREE.Matrix4();
+export function makePerson(role: 'player' | 'civilian' | 'officer', cast?: string) {
+  const name = cast ?? (role === 'player' ? 'rider' : role === 'officer' ? 'officer' : CIVILIANS[next++ % CIVILIANS.length]);
+  const g = new THREE.Group(), model = cloneSkinned(avatars.get(name)!), sex: Sex = name[0] === 'f' ? 'f' : 'm', bone = (n: string) => boneOf(model, n);
+  g.add(model);
+  if (role === 'civilian') model.scale.multiplyScalar(0.95 + Math.random() * 0.08);
+  const near = model.getObjectByName('near')!, far = model.getObjectByName('far')!;
+  far.visible = false;
+  let skeleton: THREE.Skeleton | null = null; // one set of bones for every part, near and far
+  model.traverse((o) => { if (o instanceof THREE.SkinnedMesh) { if (skeleton) o.bind(skeleton, o.bindMatrix); else skeleton = o.skeleton; } });
+
+  const mixer = new THREE.AnimationMixer(model), live = new Map<string, { a: THREE.AnimationAction; w: number; to: number }>();
+  const walk = `${sex}_${role === 'civilian' ? WALKS[Math.floor(Math.random() * WALKS.length)] : 'walk'}`, run = `${sex}_run`, idle = `${sex}_idle`;
+  const walkSpeed = speeds.get(walk)!, runSpeed = speeds.get(run)!;
+  /** Only the clips in use are bound and mixed. The target weights of a pose add up to one for every bone. */
+  const want = (id: string, w: number) => {
+    let c = live.get(id);
+    if (!c) {
+      if (w < 0.01) return;
+      const a = mixer.clipAction(clips.get(id)!);
+      a.play();
+      a.time = Math.random() * a.getClip().duration;
+      live.set(id, c = { a, w: live.size ? 0 : 1, to: 0 });
+    }
+    c.to += w;
+  };
+  const settle = (rate: number) => {
+    let sum = 0;
+    for (const [id, c] of live) {
+      c.w += (c.to - c.w) * Math.min(1, rate);
+      if (!c.to && c.w < 0.004) { c.a.stop(); live.delete(id); continue; }
+      c.a.setEffectiveWeight(c.w);
+      c.to = 0;
+      sum += c.w;
+    }
+    return sum;
+  };
+  want(idle, 1);
+  settle(1);
+  mixer.update(0);
   ground(g, shadowMat, 0.62, 0.62, 0, -11);
   if (role === 'player') {
     const helmet = new THREE.Group(), shell = new THREE.Mesh(new THREE.SphereGeometry(0.138, 32, 20, 0, Math.PI * 2, 0, 1.75).scale(0.94, 1.02, 1.12), std(0xffd000, 0.25));
@@ -199,24 +277,86 @@ export function makePerson(role: 'player' | 'civilian' | 'officer') {
     helmet.add(shell, rim, visor);
     g.add(helmet);
     g.updateMatrixWorld(true);
-    const head = bone('Bip01 Head'), p = head.getWorldPosition(new THREE.Vector3());
+    const head = bone('Head'), p = where(head);
     helmet.position.set(p.x, p.y + 0.105, p.z + 0.022);
     helmet.updateMatrixWorld(true);
     head.attach(helmet);
   }
-  const blend = (to: number[], dt: number) => { for (let i = 0; i < 4; i++) { weight[i] += (to[i] - weight[i]) * Math.min(1, dt * 9); act[i].setEffectiveWeight(weight[i]); } };
-  /** Walk/run cycle whose stride matches the ground speed (m/s). */
-  const move = (speed: number, dt: number) => {
-    const run = THREE.MathUtils.smoothstep(speed, gait.walkSpeed * 1.9, gait.runSpeed * 1.25), go = Math.min(1, speed / 0.6);
-    blend([1 - go, go * (1 - run), go * run, 0], dt);
-    act[1].timeScale = speed / gait.walkSpeed;
-    act[2].timeScale = Math.max(0.7, speed / gait.runSpeed);
-    mixer.update(dt);
+  const arms = ['L', 'R'].map((s) => [bone(`${s} UpperArm`), bone(`${s} Forearm`), bone(`${s} Hand`)] as const);
+
+  let bag: THREE.Mesh | null = null, phone: THREE.Mesh | null = null, held = '', close = true, detail = true;
+  const bagArm = Math.random() < 0.5 ? 0 : 1;
+  const carry = (on: boolean) => { if (on && !bag) g.add(bag = makeBag()); if (bag) bag.userData.on = on; };
+  /** Camera distance: picks the mesh, and drops the small things that would not be seen. */
+  const lod = (d: number) => {
+    detail = d < (detail ? 27 : 23);
+    near.visible = detail; far.visible = !detail;
+    close = d < 40;
+    if (bag) bag.visible = close && bag.userData.on;
+    if (phone) phone.visible = close && held !== '';
   };
-  const arms = ['L', 'R'].map((s) => [bone(`Bip01 ${s} UpperArm`), bone(`Bip01 ${s} Forearm`), bone(`Bip01 ${s} Hand`)] as const);
+  /** Puts the phone into the hand that the clip uses. */
+  const takePhone = (act: Act, on: boolean) => {
+    const id = on ? (act === 'call' ? 'call' : 'text') : '';
+    if (id === held) return;
+    held = id;
+    if (!id) { if (phone) phone.visible = false; return; }
+    const h = grip(name, sex, id as 'text' | 'call');
+    phone ??= makePhone();
+    phone.visible = close;
+    bone(`${h.side} Hand`).add(phone);
+    h.local.decompose(phone.position, phone.quaternion, phone.scale);
+  };
+
+  /** Advances the pose. The stride matches the ground speed (m/s); `act` says what the person does meanwhile. */
+  const move = (speed: number, dt: number, act: Act = 'idle') => {
+    const r = THREE.MathUtils.smoothstep(speed, walkSpeed * 1.9, runSpeed * 1.25), go = Math.min(1, speed / 0.6), w = go * (1 - r);
+    let walking = walk;
+    if (act === 'photo') {
+      const mask = /(Clavicle|UpperArm|Forearm|Hand|Finger)/;
+      want(part(idle, 'arms', mask, false), 1 - go);
+      want(part(`${sex}_text`, 'arms', mask, true), 1 - go);
+      want(walk, w);
+    } else {
+      want(`${sex}_${act}`, 1 - go);
+      if ((act === 'text' || act === 'call') && w > 0) { // legs from the walk, phone arm and head from the other clip
+        const h = grip(name, sex, act), mask = h.both ? /(Clavicle|UpperArm|Forearm|Hand|Finger|Neck|Head)/ : new RegExp(`(_${h.side}_(Clavicle|UpperArm|Forearm|Hand|Finger)|Neck|Head)`);
+        walking = part(walk, h.both ? 'both' : h.side, mask, false);
+        want(part(`${sex}_${act}`, h.both ? 'both' : h.side, mask, true), w);
+      }
+      want(walking, w);
+    }
+    want(run, go * r);
+    settle(dt * (act === 'talk' || act === 'listen' ? 3 : 8));
+    for (const [id, c] of live) if (id.startsWith(walk)) c.a.timeScale = speed / walkSpeed; else if (id === run) c.a.timeScale = Math.max(0.7, speed / runSpeed);
+    mixer.update(dt);
+    takePhone(act, (act === 'text' || act === 'call' || act === 'photo') && r < 0.3);
+    if (!close) return;
+    if (act === 'photo' && go < 0.5) {
+      // both hands lift the phone to eye level; the wrist follows from the way the phone sits in the hand
+      g.updateMatrixWorld(true);
+      const h = grip(name, sex, 'text'), k = h.side === 'L' ? 0 : 1, eye = where(bone('Head')).y + 0.05, x = k ? -1 : 1;
+      const at = g.localToWorld(new THREE.Vector3(0, eye - g.position.y, 0.4)), back = new THREE.Vector3(0, 0, -1).transformDirection(g.matrixWorld);
+      M.multiplyMatrices(phoneFrame(at, back, UP), N.copy(h.local).invert());
+      const to = new THREE.Vector3().setFromMatrixPosition(M), pole = (s: number) => new THREE.Vector3(s * 0.6, -1, -0.1).transformDirection(g.matrixWorld);
+      reach(...arms[k], to, pole(x));
+      const [, fore, hand] = arms[k];
+      hand.quaternion.copy(fore.getWorldQuaternion(P).invert().multiply(Q.setFromRotationMatrix(M.extractRotation(M))));
+      const l = g.worldToLocal(to.clone());
+      reach(...arms[1 - k], g.localToWorld(l.set(-l.x, l.y, l.z)), pole(-x));
+    }
+    if (bag?.visible) { // hangs from the fingers and swings with the stride
+      const s = bagArm ? 'R' : 'L', f = bone(`${s} Finger2`);
+      f.updateWorldMatrix(true, false);
+      g.worldToLocal(bag.position.setFromMatrixPosition(f.matrixWorld));
+      bag.rotation.set(THREE.MathUtils.clamp(-bag.position.z * 0.5, -0.3, 0.3), 0, 0);
+      bag.position.x += bagArm ? -0.02 : 0.02;
+    }
+  };
   /** Riding pose: seated, with both hands placed on the grips. */
   const ride = (dt: number) => {
-    blend([0, 0, 0, 1], dt * 3);
+    want('m_sit', 1);
+    settle(dt * 27);
     mixer.update(dt);
     g.updateMatrixWorld(true);
     arms.forEach(([u, f, h], i) => {
@@ -224,5 +364,5 @@ export function makePerson(role: 'player' | 'civilian' | 'officer') {
       reach(u, f, h, g.localToWorld(new THREE.Vector3(x * 0.33, 1.06 - g.position.y, 0.5)), new THREE.Vector3(x * 0.5, -1, -0.4).transformDirection(g.matrixWorld));
     });
   };
-  return { group: g, move, ride };
+  return { group: g, move, ride, lod, carry, name, pace: walkSpeed };
 }

@@ -617,8 +617,14 @@ def build(name, body, head=None, dye_=(), skin='hands', face=None, hair=None, gl
         own = world(o)[neck_loop(o)]
         at_neck = (skin_ > 0.5) & (zone == 4) & (pos[..., 2] > own[:, 2].min() - 0.03)
         ref2 = np.median(bt[at_neck][:, :3], 0) if at_neck.sum() > 200 else ref
-        gain = np.where((zone == 4)[..., None], tone / ref2, tone / ref)
-        print('SKIN', name, 'hand', ref.round(3), 'collar', ref2.round(3), at_neck.sum(), 'face', tone.round(3))
+        if lum(ref2) < 0.7 * lum(ref):  # a brown collar, not skin
+            skin_ = skin_ * (zone != 4)
+            ref2 = ref
+        up = img[..., 2] - head_z(donor)
+        cheek = hc & (up > 0.02) & (up < 0.07) & (img[..., 1] < -0.04) & (lum(ht) > 0.35)
+        limbs = tone * 0.3 + np.median(ht[cheek][:, :3], 0) * 0.7  # throats are painted warmer than faces
+        gain = np.where((zone == 4)[..., None], tone / ref2, limbs / ref)
+        print('SKIN', name, 'hand', ref.round(3), 'collar', ref2.round(3), at_neck.sum(), 'throat', tone.round(3), 'limbs', limbs.round(3))
         bt[..., :3] = bt[..., :3] * (1 + (gain - 1) * skin_[..., None])
         fit_head(o, donor, tex['head'])
     else:
@@ -701,6 +707,7 @@ def build(name, body, head=None, dye_=(), skin='hands', face=None, hair=None, gl
     while far.modifiers[0].name != 'd':
         bpy.ops.object.modifier_move_to_index(modifier='d', index=0)
     bpy.ops.object.modifier_apply(modifier='d')
+    far.data.validate()
     print('AVATAR', name, 'faces', len(me.polygons), 'far', len(far.data.polygons))
     path = f'{out}/{name}.glb'
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_image_format='WEBP', export_image_quality=80, export_animations=False, export_skins=True, export_morph=False)

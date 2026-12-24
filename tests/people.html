@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Cast line-up for the dev server. ?set=cast|acts|walk|ride|police &names=m01,f02 &p=camera &t=target &sec=seconds simulated. Wait for body[data-ready]. -->
+<meta charset="utf-8"><title>人物排队</title>
+<style>body{margin:0;background:#888}canvas{display:block}</style>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { loadPeople, makePerson, makeCar } from '/src/models.ts';
+const q = new URLSearchParams(location.search), nums = (k, d) => (q.get(k) ?? d).split(',').map(Number);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color(0x8d959e);
+s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment()).texture; s.environmentIntensity = 0.7;
+const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(2, 4, 5); s.add(sun);
+const cam = new THREE.PerspectiveCamera(Number(q.get('fov') ?? 30), innerWidth / innerHeight, 0.05, 100); cam.layers.enableAll();
+await loadPeople(() => {});
+const all = ['m01','m02','m03','m04','m05','m06','m07','m08','m09','f01','f02','f03','f04','f05','f06','f07','f08'], set = q.get('set') ?? 'cast';
+const names = q.get('names')?.split(',') ?? all, list = [], gap = Number(q.get('gap') ?? 0.75);
+const add = (name, act, speed, x, h = 0, bag = false) => { const m = makePerson(name === 'rider' ? 'player' : name === 'officer' ? 'officer' : 'civilian', name); m.carry(bag); m.lod(q.has('far') ? 60 : 3); m.group.position.x = x; m.group.rotation.y = h; s.add(m.group); list.push({ m, act, speed }); return m; };
+const mid = (n) => (i) => (i - (n - 1) / 2) * gap;
+if (set === 'cast') { const at = mid(names.length); names.forEach((n, i) => add(n, 'idle', 0, at(i))); }
+if (set === 'acts') { const a = ['idle', 'look', 'text', 'call', 'photo', 'talk', 'listen'], at = mid(a.length * 2); a.forEach((k, i) => { add(all[i], k, 0, at(i)); add(all[9 + i], k, 0, at(i + a.length)); }); }
+if (set === 'walk') { const a = [['idle'], ['idle', 1], ['text'], ['call']], at = mid(8); a.forEach(([k, b], i) => { add(all[i + 2], k, 1.3, at(i), 0, b); add(all[12 + i], k, 1.2, at(i + 4), 0, b); }); }
+if (set === 'police') { const at = mid(3); add('officer', 'idle', 0, at(0)); add('officer', 'idle', 5.1, at(1)); add('rider', 'idle', 0, at(2)); }
+if (set === 'ride') { const c = makeCar('ebike'); s.add(c.group); const m = add('rider', 'idle', 0, 0); m.group.position.set(0, 0.27, -0.27); list[0].ride = true; }
+cam.position.set(...nums('p', '0,1.3,14')); cam.lookAt(...nums('t', '0,0.95,0'));
+const sec = Number(q.get('sec') ?? 3);
+for (let t = 0; t < sec; t += 1 / 30) for (const p of list) p.ride ? p.m.ride(1 / 30) : p.m.move(p.speed, 1 / 30, p.act);
+r.render(s, cam);
+Object.assign(window, { list, THREE, scene: s, cam, renderer: r });
+document.body.dataset.ready = '1';
+</script>
