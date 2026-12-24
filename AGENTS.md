@@ -24,6 +24,7 @@ npm run map                         # 重新生成 public/map.json
 | `src/main.ts` | 主循环、渲染设置、玩家、车流、行人、警察、任务、HUD、音效、调试接口 |
 | `src/city.ts` | 建筑几何、地标、地面层、江面倒影、天空；`buildCity()` 汇总全城 |
 | `src/facade.glsl.ts` | 建筑立面和屋顶着色器 |
+| `src/light.ts` | 街道光照：路灯图（启动时烘焙）、车灯图（每帧重画）、路灯投影 |
 | `src/pearl.ts` | 东方明珠、会议中心球体、楼顶大字 |
 | `src/river.ts` | 船和尾迹，`buildRiver()` 返回每帧更新函数 |
 | `src/street.ts` | 街道设施、信号灯、近远细节切换、可撞飞物件 |
@@ -45,6 +46,8 @@ npm run map                         # 重新生成 public/map.json
 - 贴地的面都放在 `GROUND_LAYER`，不写深度，靠 `renderOrder` 排序，以避免闪烁。
 - 斑马线数据在 `street.crossings`，行人用 `walkLeft()` 判断还剩几秒可过街。
 - 红绿灯画面、行人和车流共用 `city.ts` 的 `time`，不要另设时钟。
+- 场景里不放跟随镜头的真实光源。会受光的新物体用 `lampLit()` 接入光照图；新的移动光源加到 `main.ts` 的 `carLamps()`。
+- 店铺内景的类别由 `facade.glsl.ts` 的 `shop()` 按 `city.ts` 里 `SHOPS` 的序号判断，调整店名顺序时两处同改。
 - 新增第三方素材必须登记到 `THIRD_PARTY.md`。
 
 ## 踩过的坑
@@ -59,7 +62,7 @@ npm run map                         # 重新生成 public/map.json
 - `/?play`：跳过开始页。
 - `/?cam=x,y,z,tx,ty,tz`：固定机位，适合截图；加 `&show` 看灯光秀。等 `document.body.dataset.fps` 有值后再截。
 - `/showroom.html?p=相机&t=目标`：单独看车；`?bike=1` 看单车；等 `dataset.ready`。
-- 开发模式有 `window.game`：`step(dt)`、`toggleCar()`、`crime()`、`view(yaw, pitch)`、`state`、`cars`、`peds`、`graph`、`street`、`renderer` 等。
+- 开发模式有 `window.game`：`step(dt)`、`toggleCar()`、`crime()`、`view(yaw, pitch)`、`state`、`cars`、`peds`、`scene`、`graph`、`street`、`renderer` 等。
 
 常用机位：
 
