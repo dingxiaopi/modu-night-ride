@@ -487,16 +487,21 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
       placed++;
     }
   }
-  // The North Bund lies just off the map but closes the view downriver. Positions are approximate: x, z, height, half width, half depth, kind, look, tone.
-  const NORTH: [number, number, number, number, number, number, (typeof LOOKS)[number], number][] = [
+  // The banks just off the map close the view along the river: North Bund first, then the south. Positions are approximate: x, z, height, half width, half depth, kind, look, tone.
+  const FAR_BANKS: [number, number, number, number, number, number, (typeof LOOKS)[number], number][] = [
     [-290, -1335, 320, 27, 27, -1, 'fins', 0.2], // White Magnolia Plaza
     [1045, -1835, 263, 25, 25, 5, 'fins', 0.2], [1130, -1880, 263, 25, 25, 5, 'fins', 0.2], // Raffles City twins
     [-690, -985, 130, 13, 24, 4, 'bands', 0.6], [-625, -1050, 118, 13, 24, 4, 'bands', 0.6], // Hyatt on the Bund
     [-450, -1215, 105, 22, 16, 3, 'piers', 0.6], [-150, -1390, 172, 18, 18, 1, 'edges', 0.2], [-20, -1420, 138, 24, 15, 0, 'piers', 0.6], [95, -1475, 198, 19, 19, 0, 'fins', 0.86],
     [215, -1490, 150, 22, 17, 3, 'bands', 0.2], [330, -1545, 180, 18, 20, 1, 'fins', 0.6], [470, -1555, 135, 26, 16, 4, 'piers', 0.6], [600, -1590, 210, 19, 19, 5, 'edges', 0.2],
     [740, -1610, 160, 20, 18, 0, 'fins', 0.6], [880, -1640, 188, 19, 19, 2, 'bands', 0.86], [-380, -1480, 150, 18, 18, 1, 'fins', 0.6], [10, -1590, 165, 18, 18, 4, 'edges', 0.6],
+    // South Bund: the BFC twins, then Dongjiadu further upriver
+    [-230, 1010, 180, 21, 21, 1, 'fins', 0.6], [-160, 1085, 180, 21, 21, 1, 'fins', 0.6], [-330, 1060, 110, 24, 16, 3, 'bands', 0.6], [-60, 1190, 135, 18, 20, 0, 'piers', 0.6],
+    [20, 1290, 300, 25, 25, 5, 'edges', 0.2], [-70, 1370, 200, 20, 20, 0, 'fins', 0.86], [120, 1440, 170, 19, 19, 2, 'bands', 0.2], [220, 1560, 150, 22, 17, 4, 'piers', 0.6], [-190, 1300, 145, 18, 18, 1, 'edges', 0.6],
+    // riverside flats on the Pudong side
+    [560, 1090, 125, 24, 14, 3, 'piers', 0.6], [640, 1190, 140, 22, 15, 0, 'edges', 0.6], [720, 1330, 128, 24, 14, 3, 'fins', 0.2], [800, 1480, 150, 20, 16, 1, 'bands', 0.6],
   ];
-  NORTH.forEach(([x, z, h, w, d, kind, look, tone], i) => {
+  FAR_BANKS.forEach(([x, z, h, w, d, kind, look, tone], i) => {
     const seed = (i + tone) / 13.7, turn = 0.42;
     if (kind >= 0) { beacons.push(f.highrise(rot(rect(w, d), [x, z], turn), h, seed, kind, look)); return; }
     // four petals in plan, closing towards the tips
@@ -513,7 +518,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     const q = (n: number) => { const v = Math.sin(k * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
     const x = -3900 + q(1) * 7800, z = -3400 + q(2) * 6800, w = 9 + q(3) * 14, d = 9 + q(4) * 14;
     if (x > X0 - 45 && x < X1 + 45 && z > Z0 - 45 && z < Z1 + 45) continue;
-    if (NORTH.some((t) => Math.hypot(t[0] - x, t[1] - z) < 75)) continue;
+    if (FAR_BANKS.some((t) => Math.hypot(t[0] - x, t[1] - z) < 75)) continue;
     if (map.water.some((r) => [[0, 0], [70, 0], [-70, 0], [0, 70], [0, -70]].some(([a, b]) => pointIn(x + a, z + b, r)))) continue;
     const h = 14 + q(5) * 34 + (q(6) > 0.82 ? 40 + q(7) * 130 : 0);
     if (h > 88) f.highrise(rot(rect(w, d), [x, z], q(8)), h, q(9)); else f.extrude(rot(rect(w, d), [x, z], q(8)), [], 0, h, h > 60 ? 'glass' : 'mid', q(9));
