@@ -240,11 +240,11 @@ export function makePerson(role: 'player' | 'civilian' | 'officer' | 'rider', he
       reach(u, f, h, g.localToWorld(new THREE.Vector3(x * 0.33, 1.06 - g.position.y, 0.5)), new THREE.Vector3(x * 0.5, -1, -0.4).transformDirection(g.matrixWorld));
     });
   };
-  /** Right hand up on the handle of an umbrella. */
-  const hold = () => {
+  /** Right hand up on the handle of an umbrella, or wherever else it is wanted. */
+  const hold = (x = -0.15, y = 1.3, z = 0.24) => {
     g.updateMatrixWorld(true);
     const [u, f, h] = arms[1];
-    reach(u, f, h, g.localToWorld(new THREE.Vector3(-0.15, 1.3, 0.24)), new THREE.Vector3(-0.6, -1, -0.2).transformDirection(g.matrixWorld));
+    reach(u, f, h, g.localToWorld(new THREE.Vector3(x, y, z)), new THREE.Vector3(-0.6, -1, -0.2).transformDirection(g.matrixWorld));
   };
   return { group: g, move, ride, hold };
 }

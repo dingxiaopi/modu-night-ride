@@ -33,3 +33,17 @@ export const partsFrom = (v: unknown): Parts => {
 export const review = (rating: number, stars: number) => Math.min(5, Math.max(1, rating * 0.88 + stars * 0.12));
 /** What customers pay on top of, or short of, the listed fee. */
 export const goodwill = (rating: number) => 0.55 + rating * 0.1;
+
+/** What the customer writes afterwards. */
+const REVIEWS = {
+  quick: ['太快了，我筷子还没拿出来！', '骑手小哥神速，给五星', '还烫嘴呢，赞', '刚下单没多久就到了，厉害'],
+  good: ['准时送到，谢谢师傅', '包装完好，辛苦了', '夜里还在跑，注意安全', '下次还点这家'],
+  close: ['差点就超时了，下次早点呀', '等得有点饿，不过还行', '踩着点到的，心跳加速'],
+  spilt: ['汤怎么只剩半碗了……', '袋子里全是汤，扣你一星', '面都坨了，汤也洒了'],
+  rain: ['下这么大雨还送来，太不容易了', '师傅快擦擦，别感冒了', '雨天辛苦，小费收好'],
+  far: ['从江对面送过来的？佩服', '跨江也能准时，专业'],
+};
+/** `left` is the share of the time still on the clock, `whole` the share of the food still in the box. */
+export function comment(left: number, whole: number, wet: boolean, far: boolean) {
+  return any(whole < 0.6 ? REVIEWS.spilt : left < 0.12 ? REVIEWS.close : wet && Math.random() < 0.6 ? REVIEWS.rain : far && Math.random() < 0.6 ? REVIEWS.far : left > 0.42 ? REVIEWS.quick : REVIEWS.good);
+}

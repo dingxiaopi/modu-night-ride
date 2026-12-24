@@ -9,7 +9,7 @@ import { Graph, segDist, type CityMap, type P2 } from './nav';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
 import { signalState, walkLeft, type Crossing } from './street';
-import { goodwill, isSoupy, KINDS, PARTS, partsFrom, pickFood, review, terms, type Offer, type OrderKind, type Part } from './orders';
+import { comment, goodwill, isSoupy, KINDS, PARTS, partsFrom, pickFood, review, terms, type Offer, type OrderKind, type Part } from './orders';
 import { buildRain, rain } from './rain';
 import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
@@ -419,6 +419,40 @@ const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 60, 32, 1, tr
   beacon.add(ring);
 }
 scene.add(beacon);
+/** Whoever is waiting at the kerb: the shop's runner with the bag, then the customer. The last one strolls off home. */
+const greeters = [0, 1].map(() => { const m = makePerson('civilian'); scene.add(m.group); reflectWithin(m.group, 32); m.group.visible = false; return { m, x: 0, z: 0, h: 0, leaving: 0, here: false }; });
+function meet(node: number) {
+  const n = graph.nodes[node], [now, old] = [greeters.shift()!, greeters[0]];
+  greeters.push(now);
+  if (old.here) old.leaving = 7;
+  const e = n.e.find((q) => !q.tunnel) ?? n.e[0], b = graph.nodes[e.to], l = Math.hypot(b.x - n.x, b.z - n.z) || 1;
+  now.here = false; now.leaving = 0;
+  // the nearest bit of pavement: not in the road, the river or a wall
+  for (const out of [e.w / 2 + 1.3, e.w / 2 + 2.4, e.w / 2 + 4]) for (const on of [4, 9, 0]) for (const s of [1, -1]) {
+    if (now.here) continue;
+    const p = { x: n.x + ((b.x - n.x) / l) * on - ((b.z - n.z) / l) * s * out, z: n.z + ((b.z - n.z) / l) * on + ((b.x - n.x) / l) * s * out };
+    if (onRoad(p.x, p.z) || wet(p.x, p.z) || walls.resolve({ ...p }, 0.5) || street.posts({ ...p }, 0.5)) continue;
+    Object.assign(now, p, { h: Math.atan2(n.x - p.x, n.z - p.z), here: true });
+  }
+}
+function updateGreeters(dt: number) {
+  for (const q of greeters) {
+    const d = Math.hypot(q.x - me().x, q.z - me().z);
+    q.m.group.visible = q.here && d < 160;
+    if (!q.m.group.visible) { if (q.leaving) q.here = false; continue; }
+    if (q.leaving) {
+      q.leaving -= dt; if (q.leaving <= 0) { q.here = false; continue; }
+      if (q.leaving < 5.5) { q.x += Math.sin(q.h) * 1.3 * dt; q.z += Math.cos(q.h) * 1.3 * dt; walls.resolve(q, 0.3); }
+      if (q.leaving < 5.7 && q.leaving > 5.4) q.h = wrap(q.h + Math.PI * Math.min(1, dt / 0.3));
+      q.m.move(q.leaving < 5.5 ? 1.3 : 0, dt);
+    } else {
+      q.h += wrap(Math.atan2(me().x - q.x, me().z - q.z) - q.h) * Math.min(1, dt * 3);
+      q.m.move(0, dt);
+      if (d < 60) q.m.hold(-0.42 + Math.sin(time.value * 7) * 0.16, 1.98, 0.12); // over here!
+    }
+    q.m.group.position.set(q.x, 0, q.z); q.m.group.rotation.set(0, q.h, 0);
+  }
+}
 const streetAt = (i: number) => graph.nodes[i].e.find((e) => e.name && !e.tunnel)?.name ?? '小路';
 /** Nodes within lo..hi metres of driving, given a distance field. */
 const within = (reach: Float64Array, lo: number, hi: number) => graph.nodes.map((_, k) => k).filter((k) => wide(graph.nodes[k], k) && reach[k] > lo && reach[k] < hi);
@@ -440,6 +474,7 @@ function makeOffers() {
 function aim(stage: 'pickup' | 'drop', node: number) {
   Object.assign(mission, { stage, node, dist: graph.field(node, true), street: streetAt(node) });
   beacon.position.set(graph.nodes[node].x, 0, graph.nodes[node].z);
+  meet(node);
 }
 /** Head for the pickup of offer `i`; the choice stays open until the food is in the box. */
 function take(i: number) {
@@ -482,7 +517,7 @@ function updateMission(dt: number) {
     rating = review(rating, isSoupy(mission.kind) ? 2 + mission.whole * 0.03 : 5);
     sound?.cash();
     if (c) c.hp = 100;
-    say(`送达！+¥${fee}，准时小费 ¥${tip}${bonus ? `，连续 ${streak} 单准时再加 ¥${bonus}` : ''}`);
+    say(`送达！+¥${fee}，准时小费 ¥${tip}${bonus ? `，连续 ${streak} 单准时再加 ¥${bonus}` : ''}\n顾客：“${comment(mission.left / mission.total, isSoupy(mission.kind) ? mission.whole / 100 : 1, wetRoad(), mission.kind === 'far')}”`, 6);
     nextOrder();
   }
 }
@@ -981,7 +1016,7 @@ function step(dt: number) {
   time.value += dt;
   const ridden = player.car, health = ridden?.hp ?? 0;
   if (photo || shopOpen) { /* the job, the police and the rider wait */ }
-  else if (playing) { updatePlayer(dt); updatePortals(); updateMission(dt); updatePolice(dt); }
+  else if (playing) { updatePlayer(dt); updatePortals(); updateMission(dt); updateGreeters(dt); updatePolice(dt); }
   else player.m.move(0, dt), player.m.group.position.set(player.x, 0, player.z), player.m.group.rotation.set(0, player.h, 0);
   for (const c of cars) if (c.driver === 'ai') driveAI(c, dt); else if (c.driver === 'none') {
     moveCar(c, 0, 0, true, dt);
