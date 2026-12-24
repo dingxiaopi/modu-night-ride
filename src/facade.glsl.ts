@@ -1,12 +1,17 @@
 // Facade shading: recessed windows with ray-traced rooms behind the glass, stone joints,
 // floodlighting and shopfronts. Styles: 0 old, 1 mid, 2 glass, 3 bund, 4 gold, 5 tower,
-// 6 bund stonework, 7 plain masonry, 9 roof, 11 exhibition hall.
+// 6 bund stonework, 7 plain masonry, 9 roof, 11 exhibition hall. 12-15 are glass towers (2)
+// with an architectural lighting scheme: fins, washed piers, floor bands, lit edges.
 export const FACADE_PARS = /* glsl */ `
 uniform float time; uniform sampler2D tPlaster, tBrick, tSign, tScreen;
 varying vec2 vF, vE; varying vec3 vI; varying vec3 vWp; varying vec3 vWn;
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float box(vec2 f, vec2 lo, vec2 hi, vec2 w){ vec2 s = smoothstep(lo - w, lo + w, f) * (1. - smoothstep(hi - w, hi + w, f)); return s.x * s.y; }
 float bar(float x, float c, float hw, float w){ return 1. - smoothstep(hw - w, hw + w, abs(x - c)); }
+// Pixel coverage of a line of half-width hw metres repeated every p metres; fades to its average.
+float rule(float x, float p, float hw){ float w = max(fwidth(x), 1e-3), d = abs(fract(x / p + .5) - .5) * p;
+  return mix(clamp((min(d + w * .5, hw) - max(d - w * .5, -hw)) / w, 0., 1.), 2. * hw / p, smoothstep(.35, .8, w / p)); }
+vec3 towerTone(float seed){ float t = fract(seed * 13.7); return t < .42 ? vec3(.8, .9, 1.) : t < .8 ? vec3(1., .72, .38) : t < .93 ? vec3(.34, .62, 1.) : vec3(1., .86, .66); } // pink and violet are left to the Pearl
 // Colour seen inside a w x h x d room, entering at o (metres) along v (z = into the room).
 vec3 room(vec2 o, vec3 v, vec3 size, vec2 id, float seed, vec3 lamp){
   v = v + vec3(1e-4); v.z = max(v.z, .02);
@@ -41,7 +46,8 @@ vec3 room(vec2 o, vec3 v, vec3 size, vec2 id, float seed, vec3 lamp){
 }`;
 
 export const FACADE_COLOR = /* glsl */ `
-float st = floor(vI.x + .5), seed = vI.y, H = vI.z;
+float st = floor(vI.x + .5), seed = vI.y, H = vI.z, look = st - 12.;
+if (look > -.5) st = 2.;
 vec3 glow = vec3(0.); float glassy = 0.;
 vec3 Nw = normalize(vWn), V = normalize(vWp - cameraPosition);
 vec3 T = normalize(vec3(-Nw.z, 0., Nw.x) + vec3(1e-5, 0., 0.));
@@ -54,8 +60,8 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   float row = fract(vWp.y / .9), rw = fwidth(vWp.y / .9);
   diffuseColor.rgb = vec3(.01); glow = s * 1.25 * mix(.6 + .55 * step(.35, row), 1., smoothstep(.2, .7, rw));
 } else if (st == 10.) { // illuminated crown
-  float up = clamp((H - vF.y) / 26., 0., 1.), fx = fract(vF.x / 2.2), fw = fwidth(vF.x / 2.2), t = fract(seed * 13.7);
-  vec3 c = t < .45 ? vec3(.8, .9, 1.) : t < .75 ? vec3(1., .74, .4) : .5 + .5 * cos(6.283 * (fract(seed * 7.7) + vec3(0., .33, .67)));
+  float up = clamp((H - vF.y) / 26., 0., 1.), fx = fract(vF.x / 2.2), fw = fwidth(vF.x / 2.2);
+  vec3 c = towerTone(seed);
   float fin = mix(.3 + .9 * step(.62, fx), .64, smoothstep(.3, .9, fw)); diffuseColor.rgb = vec3(.08, .09, .1);
   glow = c * fin * (.18 + .75 * exp(-up * 3.)) * mix(.35, 1., fract(seed * 29.));
 } else if (st == 11.) { // exhibition hall: full-height glass, slim mullions, coloured light on the back wall
@@ -76,7 +82,7 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   glow += diffuseColor.rgb * vec3(.30, .25, .30); // skyglow; roofs are never pitch black downtown
 } else {
   bool curtain = st == 2. || st == 5., bund = st == 3. || st == 6., stoneOnly = st > 5.5;
-  bool mall = st == 2. && H < 52. && fract(seed * 97.) < .5; // shopping centres: wide bays, every floor trading
+  bool mall = st == 2. && look < -.5 && H < 52. && fract(seed * 97.) < .5; // shopping centres: wide bays, every floor trading
   vec2 cell = curtain ? vec2(mall ? 5.4 : 2.7, 4.1) : (st == 3. ? vec2(3.6, 4.6) : (st == 4. ? vec2(2.4, 3.9) : vec2(3.3, 3.5)));
   vec2 g = vF / cell, id = floor(g), f = fract(g), dg = fwidth(g);
   float px = max(dg.x, dg.y), sharp = 1. - smoothstep(.3, 1., px);
@@ -93,6 +99,7 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
     vec3 br = texture2D(tBrick, vF / 2.6).rgb;
     wall = br * mix(vec3(.62, .3, .22), vec3(.42, .42, .43), step(.6, fract(seed * 29.)));
   } else wall = mix(vec3(.4, .37, .33), vec3(.36, .38, .4), fract(seed * 5.)) * (.6 + .4 * plaster) * (.8 + .2 * fine);
+  if (look > -.5) wall *= .5; // darker metal, so the lighting reads
   // rain streaks and soot under sills and near the ground
   float streak = texture2D(tPlaster, vec2(vF.x / 1.7, vF.y / 23.)).g / .36;
   if (!curtain) wall *= mix(1., clamp(streak, .5, 1.15), .4) * mix(.7, 1., smoothstep(0., 3., vF.y));
@@ -139,7 +146,7 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
     float lit = curtain ? litC : step(.6, r);
     float dim = curtain ? .34 + .42 * zone + .14 * r : .4 + .8 * h21(id + 7.);
     vec3 warm = mix(vec3(1., .66, .34), vec3(1., .82, .58), h21(id + 11.)), cool = vec3(.72, .86, 1.);
-    vec3 lamp = (curtain ? mix(mix(warm, vec3(1., .86, .66), .6), cool, step(.45, fract(seed * 7.3 + step(.85, zone) * .3))) : mix(warm, cool, step(.84, h21(id + 3.)))) * dim;
+    vec3 lamp = (curtain ? mix(mix(warm, vec3(1., .86, .66), .6), cool, step(look > -.5 ? .72 : .45, fract(seed * 7.3 + step(.85, zone) * .3))) : mix(warm, cool, step(.84, h21(id + 3.)))) * dim;
     vec3 inside = vec3(.012, .014, .02);
     if (lit > .5) {
       float rm = mod(id.x, 4.);
@@ -228,16 +235,32 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
       glow += fas * (k > .5 ? 1.15 : .12) * sign;
     }
   }
-  if (st == 2.) { vec3 led = mix(vec3(.75, .87, 1.), .5 + .5 * cos(6.283 * (fract(seed * 13.7) + vec3(0., .33, .67))), .45); glow += led * smoothstep(H - 1.4, H - .9, vF.y) * step(.45, fract(seed * 23.)) * mix(.32, 1.2, smoothstep(60., 400., length(vWp - cameraPosition))); }
-  if (st == 2. && H > 105. && fract(seed * 31.) > .5) { // LED media facades
+  if (st == 2.) { vec3 led = towerTone(seed); glow += led * smoothstep(H - 1.4, H - .9, vF.y) * step(.45, fract(seed * 23.)) * mix(.32, 1.2, smoothstep(60., 400., length(vWp - cameraPosition))); }
+  if (st == 2. && look < -.5 && H > 105. && fract(seed * 31.) > .72) { // LED media facades
     float u = vF.x / 9., wave = .5 + .5 * sin(vF.y * .035 - time * .7 + seed * 40. + sin(u + time * .3));
     vec3 a = .5 + .5 * cos(6.283 * (fract(seed * 7.7) + vec3(0., .33, .67))), b2 = .5 + .5 * cos(6.283 * (fract(seed * 7.7) + .3 + vec3(0., .33, .67)));
     float fin = mix(.25, 1. - smoothstep(.05, .12, min(f.x, 1. - f.x)), sharp);
-    glow += mix(a, b2, wave) * fin * (.25 + .75 * wave) * .55;
+    glow += mix(mix(a, b2, wave), vec3(.7, .72, .8), .45) * fin * (.25 + .75 * wave) * .55;
   }
-  if (st == 5.) { float zb = fract(vF.y / 58.); glow += vec3(.62, .8, 1.) * (.75 * smoothstep(H - 62., H, vF.y) + .5 * (1. - smoothstep(.02, .035 + fwidth(vF.y / 58.), zb))); }
+  if (st == 5.) { // Shanghai Tower: a pale outer skin lit from each sky lobby, under a glowing crown
+    float zy = mod(vF.y, 58.), top = smoothstep(H - 66., H - 30., vF.y);
+    glow *= mix(.8, 0., top);
+    glow += vec3(.62, .8, 1.) * (.9 * rule(vF.y, 58., 1.1) + .2 * exp(-zy / 13.) + .1 * exp(-(58. - zy) / 7.) + .34 * rule(vF.y, 4.1, .16) * (1. - top));
+    glow += vec3(.7, .86, 1.) * top * (.28 + .5 * smoothstep(H - 50., H, vF.y)) * (.55 + 1.1 * rule(vF.y, 4.1, .8)) * (.8 + .4 * rule(vF.x, 2.7, .5));
+  }
+  if (look > -.5) { // tower lighting schemes; H is the top of the current tier
+    vec3 tone = towerTone(seed); float up = clamp(vF.y / H, 0., 1.), rise = .3 + .7 * smoothstep(.3, 1., up), body = smoothstep(6., 14., vF.y);
+    if (look < .5) glow += tone * rule(vF.x, 5.4, .17) * 1.25 * rise * body;
+    else if (look < 1.5) { float w = abs(fract(vF.x / 8.1) - .5) * 2.; glow += tone * (.025 + .42 * mix(pow(w, 5.), .17, smoothstep(.25, .7, fwidth(vF.x / 8.1)))) * (.3 + 1.1 * exp(-(H - vF.y) / 24.) + .8 * exp(-max(vF.y - 6., 0.) / 26.)) * body; }
+    else if (look < 2.5) glow += tone * rule(vF.y, 12.3, .24) * 1.25 * rise * body;
+    else glow += tone * (.02 + .2 * exp(-(H - vF.y) / 24.)) * body;
+    if (look > 2.5 && vE.y > 7.) { float ed = min(vE.x, vE.y - vE.x), ew = max(fwidth(vE.x), 1e-3); glow += tone * 1.7 * clamp((.38 + ew * .5 - ed) / ew, 0., 1.) * min(1., .76 / ew + .25) * body; }
+    // the lit city mirrored in the dark panes
+    vec3 rf = reflect(V, Nw); float city = texture2D(tPlaster, vec2(atan(rf.z, rf.x) * 1.7, rf.y * .6), 5.).g;
+    glow += mix(vec3(.5, .34, .4), tone, .25) * exp(-abs(rf.y) * 4.) * city * glassy * .16;
+  }
   if (st == 4.) glow += vec3(1., .7, .34) * .8 * smoothstep(H - 6., H - 1., vF.y);
-  if (st == 2. && H > 88. && fract(seed * 19.) > .62 && vE.y > 7.) { // light strips on the corners
+  if (st == 2. && look < -.5 && H > 88. && fract(seed * 19.) > .62 && vE.y > 7.) { // light strips on the corners
     float ed = min(vE.x, vE.y - vE.x), ew = max(.3, fwidth(vE.x) * .7);
     glow += (fract(seed * 71.) > .5 ? vec3(.7, .85, 1.) : vec3(1., .75, .42)) * (1. - smoothstep(ew * .6, ew, ed)) * min(1., .9 / ew);
   }

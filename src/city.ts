@@ -13,7 +13,19 @@ export const FOG = new THREE.Color(0x141a30);
 export const FOG_DENSITY = 0.00055;
 export const time = { value: 0 };
 
-const STYLE: Record<string, number> = { old: 0, mid: 1, glass: 2, bund: 3, gold: 4, tower: 5, stone: 6, plain: 7, screen: 8, roof: 9, crown: 10, hall: 11 };
+const STYLE: Record<string, number> = { old: 0, mid: 1, glass: 2, bund: 3, gold: 4, tower: 5, stone: 6, plain: 7, screen: 8, roof: 9, crown: 10, hall: 11, fins: 12, piers: 13, bands: 14, edges: 15 };
+/** Lighting schemes for the Lujiazui towers; see `look` in facade.glsl.ts. */
+const LOOKS = ['fins', 'piers', 'bands', 'edges'] as const;
+/** Towers worth matching by hand: scheme, light colour (0.2 white, 0.6 gold, 0.86 blue) and massing. */
+const TOWERS: Record<number, { look: (typeof LOOKS)[number]; tone: number; kind?: number }> = {
+  423304682: { look: 'fins', tone: 0.2, kind: 5 }, 164968674: { look: 'fins', tone: 0.2, kind: 5 }, // IFC pair
+  166602811: { look: 'edges', tone: 0.2 }, 164957792: { look: 'bands', tone: 0.6 },
+  447130387: { look: 'fins', tone: 0.86, kind: 2 }, 447130389: { look: 'fins', tone: 0.86, kind: 2 },
+  135635393: { look: 'piers', tone: 0.6 }, 375966620: { look: 'edges', tone: 0.6 }, 446935274: { look: 'bands', tone: 0.2 },
+  520990200: { look: 'piers', tone: 0.6, kind: 4 }, 446935273: { look: 'edges', tone: 0.86, kind: 4 }, // the two media walls
+  164968799: { look: 'fins', tone: 0.6 }, 281580982: { look: 'piers', tone: 0.6 }, 281583582: { look: 'piers', tone: 0.6 },
+  166126953: { look: 'fins', tone: 0.6, kind: 2 }, 166126958: { look: 'fins', tone: 0.6, kind: 2 },
+};
 const loader = new THREE.TextureLoader();
 const textures = new Map<string, THREE.Texture>();
 export function tex(name: string, srgb = true) {
@@ -82,20 +94,24 @@ class Facades {
     this.cap(ring, holes, y1, seed);
   }
   /** High-rise massing: setbacks, tapers, slanted tops and lit crowns, picked per building. */
-  highrise(ring: P2[], H: number, seed: number, kind = Math.floor((seed * 77.7) % 5)) {
+  highrise(ring: P2[], H: number, seed: number, kind = Math.floor((seed * 77.7) % 5), look = 'glass') {
     if (area(ring) < 0) ring = [...ring].reverse();
     const A6 = area(ring) * 6; let cx = 0, cz = 0;
     ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length], k = p[0] * q[1] - q[0] * p[1]; cx += ((p[0] + q[0]) * k) / A6; cz += ((p[1] + q[1]) * k) / A6; });
     const at = (k: number) => ring.map((p): P2 => [cx + (p[0] - cx) * k, cz + (p[1] - cz) * k]);
-    const step = (y0: number, y1: number, k: number, style = 'glass') => this.loft([{ y: y0, p: at(k) }, { y: y1, p: at(k) }], style, seed);
+    const step = (y0: number, y1: number, k: number, style = look) => this.loft([{ y: y0, p: at(k) }, { y: y1, p: at(k) }], style, seed);
     if (kind === 0) { step(0, H * 0.7, 1); step(H * 0.7, H * 0.87, 0.86); step(H * 0.87, H - 7, 0.7); step(H - 7, H, 0.6, 'crown'); }
-    else if (kind === 1) { this.loft([{ y: 0, p: at(1) }, { y: H * 0.6, p: at(1) }, { y: H * 0.85, p: at(0.93) }, { y: H - 10, p: at(0.82) }], 'glass', seed); step(H - 10, H, 0.76, 'crown'); }
+    else if (kind === 1) { this.loft([{ y: 0, p: at(1) }, { y: H * 0.6, p: at(1) }, { y: H * 0.85, p: at(0.93) }, { y: H - 10, p: at(0.82) }], look, seed); step(H - 10, H, 0.76, 'crown'); }
     else if (kind === 2) { // wedge top, high side chosen by seed
       const a = seed * 40, d = ring.map((p) => p[0] * Math.cos(a) + p[1] * Math.sin(a)), lo = Math.min(...d), hi = Math.max(...d), drop = Math.min(30, H * 0.14);
-      this.loft([{ y: 0, p: at(1) }, { y: H - drop, p: at(1) }], 'glass', seed, false);
+      this.loft([{ y: 0, p: at(1) }, { y: H - drop, p: at(1) }], look, seed, false);
       this.loft([{ y: H - drop, p: at(1) }, { y: H, p: at(1), ys: d.map((v) => H - drop * (1 - (v - lo) / (hi - lo)) * 0.96) }], 'crown', seed);
     } else if (kind === 3) { step(0, H - 17, 1); step(H - 17, H - 14, 0.88, 'plain'); step(H - 14, H, 1, 'crown'); }
-    else { step(0, H - 9, 1); step(H - 9, H, 0.8, 'crown'); }
+    else if (kind === 5) { // shoulders that curve in to a tall open lantern
+      step(0, H * 0.62, 1); step(H * 0.62, H * 0.8, 0.95);
+      this.loft([0, 0.35, 0.65, 1].map((t) => ({ y: H * (0.8 + 0.11 * t), p: at(0.9 - 0.1 * t * t) })), look, seed);
+      this.loft([0, 0.3, 0.6, 0.85, 1].map((t) => ({ y: H * (0.91 + 0.09 * t), p: at(0.8 - 0.2 * t * t) })), 'crown', seed);
+    } else { step(0, H - 9, 1); step(H - 9, H, 0.8, 'crown'); }
     if (seed * 13 % 1 > 0.6) this.loft([{ y: H, p: rect(0.9, 0.9).map((p): P2 => [cx + p[0], cz + p[1]]) }, { y: H * 1.12, p: rect(0.15, 0.15).map((p): P2 => [cx + p[0], cz + p[1]]) }], 'plain', seed);
     return [cx, H + 1, cz];
   }
@@ -200,15 +216,21 @@ function addLandmarks(map: CityMap, f: Facades, scene: THREE.Object3D) {
     rings.push({ y: t * 632, p: rot(p, tc, t * 2.09), ys });
   }
   f.loft(rings, 'tower', 0.63);
+  // the notch carries one unbroken line of light as it winds up the tower
+  const seam = (a: number, k: number) => Array.from({ length: 95 }, (_, i) => {
+    const t = 0.045 + (i / 94) * 0.915, r = 41 * (1 - 0.45 * Math.pow(t, 1.15)) * k, [x, z] = rot([[Math.cos(a) * r, Math.sin(a) * r]], tc, t * 2.09)[0];
+    return new THREE.Vector3(x, t * 632, z);
+  });
+  scene.add(new THREE.Mesh(mergeGeometries([0.93, 1.17].map((a) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam(a, 0.825)), 190, 0.42, 5))), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1.6, 2) })));
 
   // World Financial Center: square plan sliced down to a blade, trapezoid aperture near the top.
   const sc: P2 = [575, 158], A = Math.PI / 4 + 0.35, s = 41; // s = half diagonal
   const hex = (w: number): P2[] => [[s, 0], [s - Math.min(w, s), Math.min(w, s)], [-s + Math.min(w, s), Math.min(w, s)], [-s, 0], [-s + Math.min(w, s), -Math.min(w, s)], [s - Math.min(w, s), -Math.min(w, s)]];
   const blade = (t: number) => rot(hex(s * (1 - 0.8 * Math.pow(t, 1.25))), sc, A);
-  f.loft(Array.from({ length: 21 }, (_, i) => ({ y: (i / 20) * 418, p: blade((i / 20) * 0.85) })), 'glass', 0.52);
+  f.loft(Array.from({ length: 21 }, (_, i) => ({ y: (i / 20) * 418, p: blade((i / 20) * 0.85) })), 'edges', 0.52);
   const wing = (sgn: number, inner: number, d: number) => rot(rect((s - 7 - inner) / 2, d).map(([x, z]) => [x + (sgn * (s - 7 + inner)) / 2, z] as P2), sc, A);
-  for (const g of [-1, 1]) f.loft([{ y: 418, p: wing(g, 15, 13) }, { y: 468, p: wing(g, 24, 9.5) }], 'glass', 0.52);
-  f.loft([{ y: 468, p: rot(rect(s - 7, 9.5), sc, A) }, { y: 492, p: rot(rect(s - 7, 8), sc, A) }], 'glass', 0.52);
+  for (const g of [-1, 1]) f.loft([{ y: 418, p: wing(g, 15, 13) }, { y: 468, p: wing(g, 24, 9.5) }], 'edges', 0.52);
+  f.loft([{ y: 468, p: rot(rect(s - 7, 9.5), sc, A) }, { y: 492, p: rot(rect(s - 7, 8), sc, A) }], 'edges', 0.52);
 
   // light lines up the blade edges and around the aperture
   const lights: THREE.BufferGeometry[] = [];
@@ -407,7 +429,10 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     // Lujiazui's low blocks are malls, banks and club houses, not walk-up flats
     if (b.s === 'mid' && ring[0][0] > -620 && ring[0][0] < 760 && Math.abs(ring[0][1]) < 700 && ring[0][0] > -460 - ring[0][1] * 0.1) b.s = 'glass';
     if (b.s === 'glass' && b.m === 0 && b.h >= 88 && !b.o?.length) {
-      beacons.push(f.highrise(ring, b.h, seed, b.n === '国金中心二期' || b.n === '汇丰银行大楼' ? 2 : b.id === AURORA || b.id === CITI ? 4 : undefined));
+      const own = TOWERS[b.id], kind = own?.kind ?? Math.floor((seed * 77.7) % 5);
+      const look = own?.look ?? (ring[0][0] > -620 ? LOOKS[Math.floor((seed * 997) % 4)] : 'glass');
+      // the light colour is read from fract(seed * 13.7)
+      beacons.push(f.highrise(ring, b.h, own ? ((b.id % 13) + own.tone) / 13.7 : seed, kind, look));
       if (b.id === AURORA) f.screen(ring, 26, b.h - 12, [-0.9, -0.43], 0);
       if (b.id === CITI) f.screen(ring, 40, b.h - 12, [-0.9, -0.43], 1);
       continue;

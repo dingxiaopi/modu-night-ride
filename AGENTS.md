@@ -37,6 +37,7 @@ npm run map                         # 重新生成 public/map.json
 ## 约定
 - 单位为米，+x 向东，+z 向南，原点 31.238N 121.497E，范围 x ±1430、z ±890。投影公式见 `scripts/build-map.mjs`。
 - 建筑样式由顶点属性传给着色器，编号在 `src/city.ts` 的 `STYLE`；新增样式须同时改 `src/facade.glsl.ts`。
+- 陆家嘴高楼的灯光方案、灯光颜色和楼形在 `src/city.ts` 的 `TOWERS` 按楼指定，没列出的按编号自动分配。粉紫色只留给东方明珠。
 - 街道设施用 `src/street.ts` 的 `place()` 摆放：按 120 m 分块实例化，`far`/`d0`/`d1` 控制近远模型和消失距离，`loose` 表示可撞飞，`dry` 表示不进倒影。它的矩阵已冻结，会动的物体不要放进去。
 - 贴地的面都放在 `GROUND_LAYER`，不写深度，靠 `renderOrder` 排序，以避免闪烁。
 - 斑马线数据在 `street.crossings`，行人用 `walkLeft()` 判断还剩几秒可过街。

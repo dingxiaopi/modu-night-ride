@@ -56,7 +56,9 @@ export function buildPearl(scene: THREE.Object3D) {
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           vec3 c = mix(vec3(1., .10, .36), vec3(.62, .16, 1.), .5 + .5 * sin(time * .5 + o.y * 3. + lon));
           float tw = .75 + .25 * sin(time * 2. + pane * 40.);
-          totalEmissiveRadiance += c * (.10 + .10 * pane + mix(.32, 2.1 * node * tw + .16 * ln, near));
+          // floodlit from below, bright at the limb where the glass turns edge-on
+          float limb = pow(1. - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.5), vol = .5 + .55 * smoothstep(.5, -1., o.y) + .9 * limb;
+          totalEmissiveRadiance += c * vol * (.12 + .10 * pane + mix(.42, 2.1 * node * tw + .16 * ln, near));
           if (gDeck > .5) { // three glazed floors with people-height mullions and slab edges
             float fy = fract((hy + 5.2) / 3.47), wx = lon / 6.2832 * floor(6.2832 * R / 1.7), w = fwidth(hy) / 3.47, gl = smoothstep(.16, .16 + w, fy) * (1. - smoothstep(.86, .86 + w, fy)), mx = fwidth(wx);
             float mull = mix(smoothstep(.04, .04 + mx, abs(fract(wx) - .5) * -1. + .5), .92, smoothstep(.3, 1., mx)), rm = ph(vec2(floor(wx / 4.), floor((hy + 5.2) / 3.47)));
@@ -96,7 +98,7 @@ export function buildPearl(scene: THREE.Object3D) {
         diffuseColor.rgb *= (1. - .5 * jt) * (.82 + .3 * pn(vec2(vQ.w * 40., vQ.y * .4)));`)
       .replace('#include <emissivemap_fragment>', `float py = vQ.y, wv = .5 + .5 * sin(py * .022 - time * .6), pw = fwidth(py);
         vec3 pc = mix(vec3(.85, .1, .5), vec3(.2, .2, 1.), wv);
-        float ring = mix(1. - smoothstep(.16, .3 + pw, abs(mod(py, 11.) - 5.5)), .06, smoothstep(1., 5., pw)), wash = .32 + .9 * exp(-mod(py + 5.5, 11.) / 4.2);
+        float ring = mix(1. - smoothstep(.16, .3 + pw, abs(mod(py, 11.) - 5.5)), .06, smoothstep(.5, 2.2, pw)), wash = .32 + .9 * exp(-mod(py + 5.5, 11.) / 4.2);
         float line = mix(1. - smoothstep(.035, .05 + vw, abs(vx - .5)), .09, smoothstep(.25, .8, vw)) * step(.35, fract(py / 5.5 - time * .25));
         totalEmissiveRadiance = pc * diffuseColor.rgb * wash * .95 + mix(pc, vec3(1., .8, 1.), .35) * (ring * 1.1 + line * .8);`);
   };
