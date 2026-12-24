@@ -61,7 +61,7 @@ class Facades {
     this.pos.push(x, y, z); this.nor.push(n[0], n[1], n[2]); this.fuv.push(u, v); this.info.push(s, seed, h); this.edge.push(e, len);
   }
   /** `ys` gives a ring one height per corner, for slanted tops. */
-  loft(rings: { y: number; p: P2[]; ys?: number[] }[], style: string, seed: number, cap = true) {
+  loft(rings: { y: number; p: P2[]; ys?: number[] }[], style: string, seed: number, cap = true, trim = false) {
     const s = STYLE[style], H = rings[rings.length - 1].y;
     rings = rings.map((r) => (area(r.p) < 0 ? { y: r.y, p: [...r.p].reverse(), ys: r.ys && [...r.ys].reverse() } : r));
     for (let k = 1; k < rings.length; k++) {
@@ -75,7 +75,7 @@ class Facades {
         const n = new THREE.Vector3(d[0] - a[0], hi.y - lo.y, d[1] - a[1])
           .cross(new THREE.Vector3(c[0] - a[0], hi.y - lo.y, c[1] - a[1])).normalize().toArray();
         const quad: [P2, number, number][] = [[a, ya, u], [d, yd, u], [c, yc, u + len], [a, ya, u], [c, yc, u + len], [b, yb, u + len]];
-        for (const [p, y, uu] of quad) this.vert(p[0], y, p[1], n, uu, y, s, seed, H, uu - u, len);
+        for (const [p, y, uu] of quad) this.vert(p[0], y, p[1], n, uu, y, s, seed, H, uu - u, trim ? -len : len); // a negative length marks a moulding
         u += len;
       }
     }
@@ -140,7 +140,7 @@ class Facades {
   ledge(ring: P2[], y0: number, y1: number, out: number, style: string, seed: number) {
     if (area(ring) < 0) ring = [...ring].reverse();
     const off = Facades.offset(ring);
-    this.loft([{ y: y0, p: off(0) }, { y: y0 + (y1 - y0) * 0.45, p: off(out * 0.6) }, { y: y0 + (y1 - y0) * 0.5, p: off(out) }, { y: y1, p: off(out) }, { y: y1 + 0.08, p: off(-0.25) }], style, seed, false);
+    this.loft([{ y: y0, p: off(0) }, { y: y0 + (y1 - y0) * 0.45, p: off(out * 0.6) }, { y: y0 + (y1 - y0) * 0.5, p: off(out) }, { y: y1, p: off(out) }, { y: y1 + 0.08, p: off(-0.25) }], style, seed, false, true);
   }
   /** Real depth on a glazed block: entrance canopy, roof upstand, and either sun fins or floor slabs. */
   relief(ring: P2[], H: number, seed: number) {

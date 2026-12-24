@@ -145,10 +145,15 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   float joint = 0.;
   if (bund) { // coursed ashlar with staggered joints, deeper at the rusticated base
     float ch = vF.y < 5. ? .66 : .56; float row = floor(vF.y / ch);
+    bool trim = vE.y < 0.; // mouldings are run in long lengths: no coursing, just the shadow under each fillet
     vec2 jd = vec2(abs(fract(vF.x / 1.2 + .5 * mod(row, 2.)) - .5) * 1.2, abs(fract(vF.y / ch) - .5) * ch);
-    float jw = vF.y < 5. ? .035 : .012; vec2 fw = fwidth(vF);
+    float jw = vF.y < 5. ? .014 : .005; vec2 fw = fwidth(vF);
     joint = max(1. - smoothstep(jw, jw + fw.x * 1.5, .6 - jd.x), 1. - smoothstep(jw, jw + fw.y * 1.5, ch * .5 - jd.y)) * (1. - smoothstep(.1, .5, max(fw.x, fw.y)));
-    wall *= 1. - (vF.y < 5. ? .42 : .2) * joint; wall *= .95 + .1 * h21(vec2(row, floor(vF.x / 1.2 + .5 * mod(row, 2.))));
+    if (trim) joint = 0.;
+    // the chamfer below a joint catches the light from the fittings, the one above it is in shade
+    float cy = (fract(vF.y / ch + .5) - .5) * ch, cs = (vF.y < 5. ? 1. : .4) * (1. - smoothstep(.02, .12, fw.y)) * (trim ? 0. : 1.);
+    wall *= 1. + cs * (.16 * smoothstep(.05, .02, abs(cy + .035)) - .22 * smoothstep(.06, .02, abs(cy - .04)));
+    wall *= 1. - (vF.y < 5. ? .55 : .32) * joint; if (!trim) wall *= .93 + .14 * h21(vec2(row, floor(vF.x / 1.2 + .5 * mod(row, 2.))));
   }
 
   // --- floodlights: one fitting per bay, washing up the stone
@@ -159,6 +164,9 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   }
   if (bund) {
     float y = st == 6. ? 6. : vF.y, beam = .45 + .55 * pow(abs(f.x - .5) * 2., 1.5);
+    if (st == 3.) { // a narrow fitting at the foot of every pier, on the pavement and again on the string course
+      float e = min(f.x, 1. - f.x) * cell.x, h = y < 5.25 ? y : y - 5.25, w = .3 + .17 * h;
+      beam = mix(beam, .3 + 1.25 * exp(-e * e / (w * w)) / (1. + .06 * h) * smoothstep(-.1, .5, h), .8); }
     // ground fittings, a second row on the upper string course, and a cove under the cornice
     float crest = max(y - (H - 5.2), 0.), up = .1 + 1.15 * exp(-max(y - 1., 0.) / 5.) + .3 * exp(-abs(y - H * .5) / 5.) + step(H - 5.2, y) * 1.15 * exp(-crest / 3.2) + .5 * exp(-max(H - 1.2 - y, 0.) / 1.1);
     flood = mix(vec3(1., .45, .1), vec3(1., .58, .22), fract(seed * 5.3)) * mix(1.3, 1.9, smoothstep(150., 700., length(vWp - cameraPosition))) * (.7 + .6 * fract(seed * 19.)) * up * mix(beam, .72, 1. - sharp) * (st == 6. ? .62 : 1.);
@@ -179,6 +187,16 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
       if (a2.y > 0.) glass *= 1. - smoothstep(-aw, aw, length(a2) - ra);
     }
     glass *= win;
+    // no window is cut in two by a corner, or stands in the way of the entrance
+    float L = abs(vE.y), x0 = vE.x - f.x * cell.x, x1 = x0 + cell.x; bool door = st == 3. && H > 9. && L > 13.;
+    if (!curtain && L > 9. && (x0 + lo.x * cell.x < .1 || x0 + hi.x * cell.x > L - .1)) win = glass = 0.;
+    if (door && vF.y < 4.7 && x1 > L * .5 - 2.5 && x0 < L * .5 + 2.5) win = glass = 0.;
+    if (bund) { // dressed stone surround with a keystone
+      vec2 o = vec2(.17, .15) / cell; float round_ = id.y < 1. ? 1. : 0.;
+      float rim = box(f, lo - vec2(o.x, 0.), hi + o, w2) * (1. - win) * (1. - round_), key = box(f, vec2(.5 - .05, hi.y - .01), vec2(.5 + .05, hi.y + .075), w2);
+      float on = step(.1, x0 + lo.x * cell.x) * step(x0 + hi.x * cell.x, L - .1) * sharp;
+      if (L > 9.) { wall *= 1. + .2 * rim * on; wall *= 1. - .3 * on * (1. - round_) * (1. - win) * bar(f.x, hi.x + o.x, .014, w2.x) * step(lo.y, f.y) * step(f.y, hi.y + o.y); wall *= 1. + .28 * key * on * (1. - win); }
+    }
     // offices light up by floor and by tenancy, not window by window
     float occ = mall ? .8 : mix(H < 60. ? .34 : .18, .62, fract(seed * 41.)), bayN = 4. + floor(h21(vec2(id.y, seed * 9.)) * 7.);
     float zone = h21(vec2(floor(id.x / bayN + fl * 3.), id.y) + seed * 31.);
@@ -230,6 +248,36 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
         float fan = smoothstep(.23, .21, length(a - vec2(-.12, 0.)));
         wall = mix(wall, vec3(.5, .5, .48) * mix(1., .3 + .3 * step(.5, fract(length(a - vec2(-.12, 0.)) * 22.)), fan), ac);
       }
+    }
+  }
+  bool triple = st == 6. && H > 5.25 && H < 5.35; // under the porticoes of the Custom House and the old bank: three arches abreast
+  if (st == 6. && vE.y < -13. && vF.y < 1.2 && abs(vE.x + vE.y * .5) < 1.8) discard; // the plinth stops at the doorstep
+  if (((st == 3. && H > 9.) || triple) && vE.y > 13. && vF.y < 4.75) { // the entrance, in the middle of every long front
+    float dx = vE.x - vE.y * .5; if (triple) dx -= 5.1 * clamp(floor(dx / 5.1 + .5), -1., 1.);
+    vec2 d = vec2(dx, vF.y), fw = max(fwidth(d) * .8, vec2(1e-3)), d2 = d + vt.xy / vt.z * .45; float aw = max(fw.x, fw.y);
+    if (abs(d.x) < 3.1) {
+      float ax = abs(d.x), R = 1.45, sy = 2.75;
+      #define ARCH(q, r) (1. - smoothstep(-aw, aw, (q).y > sy ? length((q) - vec2(0., sy)) - (r) : abs((q).x) - (r)))
+      float hole = ARCH(d, R), leaf = ARCH(d2, R - .05) * hole, band = ARCH(d, R + .32) * (1. - hole);
+      float col = (1. - smoothstep(.2, .2 + fw.x, abs(ax - 2.2))) * step(d.y, 4.32), cap2 = (1. - smoothstep(.3, .3 + fw.x, abs(ax - 2.2))) * max(step(4.1, d.y) * step(d.y, 4.32), step(d.y, .5));
+      float ent = step(4.32, d.y) * step(ax, 2.62);
+      wall *= 1. + .22 * band + .3 * max(max(col, cap2), ent); wall *= 1. - .3 * col * step(.5, fract((ax - 2.) * 9.)) * step(.5, d.y) * step(d.y, 4.1) * (1. - smoothstep(.01, .05, fw.x));
+      wall *= 1. - .45 * bar(ax, 2.42, .03, fw.x) * step(d.y, 4.3) - .4 * bar(d.y, 4.3, .025, fw.y) * step(ax, 2.62) - .3 * bar(length(d - vec2(0., sy)), R + .33, .015, aw) * step(sy, d.y);
+      flood *= 1. - .9 * hole;
+      // vestibule behind bronze doors and a fanlight
+      vec3 tone = vec3(1., .74, .42), in4 = room(vec2(d2.x + 3., d2.y), vt, vec3(6., 4.6, 5.), vec2(3., seed), seed, tone * 1.5);
+      float a = atan(d2.y - sy, d2.x), rr = length(d2 - vec2(0., sy)), above = step(sy - .12, d2.y), bx = abs(d2.x);
+      float fan = max(max(bar(fract(a / 3.1416 * 6.), 0., .04, .02), bar(fract(a / 3.1416 * 6.), 1., .04, .02)), max(bar(rr, .5, .03, aw), bar(rr, 1.36, .05, aw)));
+      vec2 pn = vec2(abs(bx - .7) , d2.y); float pane = (1. - smoothstep(.42, .42 + fw.x, pn.x)) * smoothstep(1. - fw.y, 1., d2.y) * (1. - smoothstep(2.4, 2.4 + fw.y, d2.y));
+      float grille = max(bar(fract(d2.x / .21), .5, .06, fw.x / .21), bar(fract(d2.y / .35), .5, .04, fw.y / .35));
+      float metal = above > .5 ? max(fan, bar(d2.y, sy, .1, fw.y)) : 1. - pane * (1. - grille * .9);
+      vec3 bronze = vec3(.2, .13, .065) * (.8 + .4 * fine) * (1. + .8 * bar(bx, .1, .012, fw.x) * step(.9, d2.y) * step(d2.y, 1.5)) * (1. - .7 * bar(d2.x, 0., .012, fw.x));
+      wall = mix(wall, wall * .4, hole * (1. - leaf)); wall = mix(wall, mix(vec3(.02), bronze, metal), leaf);
+      glow = mix(glow, in4 * (1. - metal) * .9 + bronze * tone * .35 * metal, leaf); glow *= 1. - hole * (1. - leaf);
+      glow += tone * wall * .9 * hole * (1. - leaf); glassy = leaf * (1. - metal);
+      // lanterns on the piers either side
+      vec2 l = vec2(ax - 2.2, d.y - 2.75); float bulb = box(l, vec2(-.11, -.2), vec2(.11, .2), fw), cage = max(bar(abs(l.x), .11, .015, fw.x) * step(abs(l.y), .24), box(vec2(l.x, abs(l.y)), vec2(-.15, .2), vec2(.15, .25), fw));
+      glow += wall * tone * 2.2 * exp(-dot(l, l) * 1.6) * (1. - hole); glow = mix(glow, tone * 2.4, bulb); wall = mix(wall, vec3(.02), cage); glow *= 1. - cage;
     }
   }
   // --- shopfronts on ordinary streets
