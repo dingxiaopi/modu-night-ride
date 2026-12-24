@@ -729,7 +729,7 @@ function step(dt: number) {
     const acc = clamp((c.v - c.pv) / dt, -14, 10), yawRate = wrap(c.h - c.ph) / dt, k = Math.min(1, dt * 7), bike = c.kind === 'ebike';
     c.pv = c.v; c.ph = c.h;
     c.steer += (clamp(Math.abs(c.v) > 1 ? (yawRate * 2.8) / c.v : 0, -0.5, 0.5) - c.steer) * k;
-    c.spin += (c.v * dt) / 0.335;
+    c.spin += (c.v * dt) / (bike ? 0.235 : 0.335);
     const roll = clamp(yawRate * c.v * (bike ? -0.075 : 0.0055), -0.5, 0.5);
     c.group.rotation.set(c.group.rotation.x + ((bike ? 0 : -acc * 0.0028) - c.group.rotation.x) * k, c.h, c.group.rotation.z + (roll - c.group.rotation.z) * k);
     c.wheels.forEach((w, i) => { w.rotation.y = i < 2 ? c.steer : 0; w.children[0].rotation.x = c.spin; });
