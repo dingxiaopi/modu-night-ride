@@ -610,8 +610,9 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
           float pud = smoothstep(.52, .7, noise(vW.xz * .17) * .75 + noise(vW.xz * .7) * .25), d = distance(cameraPosition, vW);
           float fr = .12 + .88 * pow(1. - clamp((cameraPosition.y - vW.y) / d, 0., 1.), 4.);
           vec2 o = nrm * mix(.05, .004, pud); vec3 r = vec3(0.); float sp = mix(.02, .003, pud);
-          for (int i = 0; i < 7; i++) r += texture2D(tDiffuse, vM.xy / vM.w + o + vec2((hash(vW.xz * 40. + float(i)) - .5) * .008 * (1. - pud), (float(i) - 3.) * sp)).rgb;
-          return r / 7. * k * fr * mix(.45, 1.25, pud); }
+          float j = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))) ), sum = 0.; // shifting the taps per pixel melts what would be seven ghosts of every bright line
+          for (int i = 0; i < 8; i++) { float q = (float(i) + j) / 4. - 1., a = 1. - .8 * q * q; sum += a; r += a * texture2D(tDiffuse, vM.xy / vM.w + o + vec2((hash(vW.xz * 40. + float(i)) - .5) * .008 * (1. - pud), q * 3.6 * sp)).rgb; }
+          return r / sum * k * fr * mix(.45, 1.25, pud); }
         void main(){ vec3 c; ${body} gl_FragColor = vec4(fogged(c, distance(cameraPosition, vW)), 1.); }`,
       side: THREE.DoubleSide, depthTest: false, depthWrite: false,
     });
