@@ -182,7 +182,9 @@ function inLanes(way: P2[], k: number, side: number) {
   const key = k * 2 + (side > 0 ? 1 : 0), hit = m.get(key);
   if (hit !== undefined) return hit;
   const [a, b] = [way[k], way[k + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
-  const bad = [0.25, 0.5, 0.75].some((t) => {
+  const at = (t: number) => ({ x: a[0] + ux * l * t - uz * side, z: a[1] + uz * l * t + ux * side });
+  // the short links inside a junction can lie wholly on the carriageway: those are crossed on the zebra or not at all
+  const bad = [0.1, 0.5, 0.9].every((t) => { const p = at(t); return onRoad(p.x, p.z); }) || [0.25, 0.5, 0.75].some((t) => {
     const x = a[0] + ux * l * t - uz * side, z = a[1] + uz * l * t + ux * side;
     return map.roads.some((q) => q.w >= 7 && q.p.some((d, i) => {
       if (!i) return false;
@@ -194,8 +196,8 @@ function inLanes(way: P2[], k: number, side: number) {
   return bad;
 }
 /** Next vertex; at the end of a way carry on along the street that continues it. Null at a dead end. */
-function onward(r: Route): Route | null {
-  if (r.way[r.i + r.dir]) return inLanes(r.way, Math.min(r.i, r.i + r.dir), r.side) ? null : { ...r, i: r.i + r.dir };
+function onward(r: Route, strict = true): Route | null {
+  if (r.way[r.i + r.dir]) return strict && inLanes(r.way, Math.min(r.i, r.i + r.dir), r.side) ? null : { ...r, i: r.i + r.dir };
   const e = r.way[r.i], a = r.way[r.i - r.dir], l = Math.hypot(e[0] - a[0], e[1] - a[1]) || 1;
   let best: Route | null = null, most = 0.5;
   for (const w of waysAt.get(String(e)) ?? []) {
@@ -205,7 +207,7 @@ function onward(r: Route): Route | null {
       const b = w.p[k + dir];
       if (!b) continue;
       const dot = ((b[0] - e[0]) * (e[0] - a[0]) + (b[1] - e[1]) * (e[1] - a[1])) / (l * (Math.hypot(b[0] - e[0], b[1] - e[1]) || 1));
-      if (dot > most && !inLanes(w.p, Math.min(k, k + dir), Math.sign(r.side * r.dir) * dir * w.o)) { most = dot; best = { way: w.p, i: k + dir, dir, side: Math.sign(r.side * r.dir) * dir * w.o }; }
+      if (dot > most && !(strict && inLanes(w.p, Math.min(k, k + dir), Math.sign(r.side * r.dir) * dir * w.o))) { most = dot; best = { way: w.p, i: k + dir, dir, side: Math.sign(r.side * r.dir) * dir * w.o }; }
     }
   }
   return best;
@@ -228,7 +230,7 @@ function meetCrossing(p: Ped, tx: number, tz: number) {
     for (let k = 0; then && k < 8; k++) {
       const [x, z] = pedTarget(then);
       if (((z - c.z) * c.ux - (x - c.x) * c.uz) * sign > c.half) break;
-      then = k < 7 ? onward(then) : null;
+      then = k < 7 ? onward(then, false) : null;
     }
     if (then) p.cross = { c, sign, l: clamp(l, -1.3, 1.3), go: false, wait: 0, then };
     else turnBack(p);
