@@ -32,6 +32,11 @@ npm run map                         # 重新生成 public/map.json
 | `src/models.ts` | 车辆参数 `SPECS`、人物加载和动作、电瓶车 |
 | `src/sound.ts` | 全部合成音效，`createSound()` 返回每帧更新函数和各种提示音 |
 | `src/waibaidu.ts` | 外白渡桥 |
+| `src/orders.ts` | 订单种类、计费、口碑、配件、顾客评价 |
+| `src/touch.ts` | 手机触屏操作 |
+| `src/rain.ts` | 雨丝、雨伞；`rain` 是全局雨量，地面涟漪在 `city.ts` 的 `wet()` |
+| `src/tunnel.ts` | 过江隧道，建在城市之外（x 3000 起），进隧道时城市隐藏、城市车流暂停 |
+| `src/bus.ts`、`src/stalls.ts` | 公交车；夜市小吃摊 |
 | `src/nav.ts` | 地图类型、路网 `Graph`、2D 碰撞 `Walls` |
 | `scripts/film/` | 宣传片：分镜、运镜、合成，用法见其中的 `README.md` |
 | `scripts/build-map.mjs` | OSM 转游戏地图：去重、补楼高、分类 |
@@ -49,6 +54,10 @@ npm run map                         # 重新生成 public/map.json
 - 场景里不放跟随镜头的真实光源。会受光的新物体用 `lampLit()` 接入光照图；新的移动光源加到 `main.ts` 的 `carLamps()`。
 - 店铺内景的类别由 `facade.glsl.ts` 的 `shop()` 按 `city.ts` 里 `SHOPS` 的序号判断，调整店名顺序时两处同改。
 - 新增第三方素材必须登记到 `THIRD_PARTY.md`。
+
+- `city.ts` 的 `fuse()` 会合并静态小网格。会动、会隐藏的网格要起名字，否则可能被并掉；实例化网格已排除。
+- 玩家在隧道里时 `me()` 是隧道坐标，凡是要在城市地图上定位的地方用 `onMap()`。
+- 长度超过轿车的车辆：间距用 `long()`，碰撞圆用 `hubs()`。
 
 ## 踩过的坑
 - 倒影相机必须关闭 `GROUND_LAYER`：地面材质会采样倒影贴图，否则形成反馈循环（WebGL 错误 1282）。
