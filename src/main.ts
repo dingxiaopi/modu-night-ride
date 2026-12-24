@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildCity, FOG, FOG_DENSITY, GROUND_LAYER, show, time } from './city';
+import { reflectWithin, buildCity, FOG, FOG_DENSITY, GROUND_LAYER, show, time } from './city';
 import { bakeLamps, drawCarLamps, lampLit, lampShadows, type CarLamp } from './light';
 import { Graph, segDist, type CityMap, type P2 } from './nav';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
@@ -100,9 +100,9 @@ const cars: Car[] = [], peds: Ped[] = [];
 
 function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver'], livery = 0) {
   const c: Car = { kind, x, z, h, v: 0, hp: 100, driver, from: -1, to: -1, stuck: 0, off: 0, dodge: 0, pv: 0, ph: h, steer: 0, spin: 0, mate: null, ...makeCar(kind, livery) };
-  if (kind === 'ebike' && driver === 'ai') { c.mate = makePerson('rider', LIVERIES[livery % LIVERIES.length].box ?? 0xe9ebee); scene.add(c.mate.group); c.mate.ride(0.2); }
+  if (kind === 'ebike' && driver === 'ai') { c.mate = makePerson('rider', LIVERIES[livery % LIVERIES.length].box ?? 0xe9ebee); scene.add(c.mate.group); reflectWithin(c.mate.group, 32); c.mate.ride(0.2); }
   lampLit(c.group);
-  scene.add(c.group);
+  scene.add(c.group); if (driver === 'ai') reflectWithin(c.group, kind === 'ebike' ? 45 : 90);
   cars.push(c);
   return c;
 }
@@ -227,7 +227,7 @@ function placePed(p: Ped, min: number, max: number) {
 }
 for (let i = 0; i < PEDS; i++) {
   const p: Ped = { tourist: i % 4 === 0, still: null, cross: null, jam: 0, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 1, dir: 1, speed: rnd(1.1, 1.7), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m: makePerson('civilian') };
-  scene.add(p.m.group);
+  scene.add(p.m.group); reflectWithin(p.m.group, 32);
   peds.push(p);
   placePed(p, 5, 170);
 }
@@ -983,7 +983,8 @@ function step(dt: number) {
     const roll = clamp(yawRate * c.v * (bike ? -0.075 : 0.0055), -0.5, 0.5);
     c.group.rotation.set(c.group.rotation.x + ((bike ? 0 : -acc * 0.0028) - c.group.rotation.x) * k, c.h, c.group.rotation.z + (roll - c.group.rotation.z) * k);
     if (c.brake) c.brake.visible = c.driver !== 'none' && (acc < -2.5 || Math.abs(c.v) < 0.4);
-    c.wheels.forEach((w, i) => { w.rotation.y = i < 2 ? c.steer : 0; w.children[0].rotation.x = c.spin; });
+    const small = !shot && distMe(c) > 110;
+    c.wheels.forEach((w, i) => { w.visible = !small; if (small) return; w.rotation.y = i < 2 ? c.steer : 0; w.children[0].rotation.x = c.spin; });
     if (c.mate) {
       const g = c.mate.group;
       const d = distMe(c), far = d > 150 && !shot; // a dot by then: the headlamp glow is all that shows

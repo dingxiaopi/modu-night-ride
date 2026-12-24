@@ -29,6 +29,9 @@ const TOWERS: Record<number, { look: (typeof LOOKS)[number]; tone: number; kind?
   164968799: { look: 'fins', tone: 0.6 }, 281580982: { look: 'piers', tone: 0.6 }, 281583582: { look: 'piers', tone: 0.6 },
   166126953: { look: 'fins', tone: 0.6, kind: 2 }, 166126958: { look: 'fins', tone: 0.6, kind: 2 },
 };
+/** Moving things the wet ground stops reflecting beyond `reach` metres. */
+const extras: THREE.Object3D[] = [];
+export const reflectWithin = (o: THREE.Object3D, reach: number) => { o.userData.mirror = reach; extras.push(o); };
 const loader = new THREE.TextureLoader();
 const textures = new Map<string, THREE.Texture>();
 export function tex(name: string, srgb = true) {
@@ -592,7 +595,11 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const renderMirror = mirror.onBeforeRender;
   mirror.onBeforeRender = function (...args) {
     args[2].layers.disable(GROUND_LAYER);
+    // wet ground blurs what it reflects: people and vehicles further off, and the finer furniture, can be left out
+    const eye = args[2].position, hidden = extras.filter((o) => o.visible && Math.hypot(o.position.x - eye.x, o.position.z - eye.z) > (o.userData.mirror as number));
+    for (const o of hidden) o.visible = false;
     renderMirror.apply(this, args);
+    for (const o of hidden) o.visible = true;
     args[2].layers.enable(GROUND_LAYER);
   };
   (mirror.material as THREE.ShaderMaterial).uniforms.time = time;
@@ -692,7 +699,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     const blocks = new Map<string, THREE.Matrix4[]>();
     for (let i = 0; i < n; i++) {
       dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); set(i); dummy.updateMatrix();
-      const k = `${Math.floor(dummy.position.x / 180)},${Math.floor(dummy.position.z / 180)}`;
+      const k = `${Math.floor(dummy.position.x / 480)},${Math.floor(dummy.position.z / 480)}`;
       blocks.set(k, [...(blocks.get(k) ?? []), dummy.matrix.clone()]);
     }
     return [...blocks.values()].map((list) => {
@@ -719,7 +726,8 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const unit = new THREE.BoxGeometry(1, 1, 1), steel = new THREE.MeshStandardMaterial({ color: 0xb4bac2, roughness: 0.3, metalness: 0.7, emissive: 0x30281e });
   const granite = new THREE.MeshStandardMaterial({ map: tex('grey_plaster_02_diff'), color: 0xc8c2b8, roughness: 0.75, emissive: 0x2a2018 });
   instanced(unit, granite, quay.length, along(0.17, 0.34, 0.42));
-  for (const [y, t] of [[1.08, 0.075], [0.86, 0.035], [0.68, 0.035], [0.5, 0.035]]) instanced(unit, steel, quay.length, along(y, t, t));
+  const rails = mergeGeometries([[1.08, 0.075], [0.86, 0.035], [0.68, 0.035], [0.5, 0.035]].map(([y, t]) => new THREE.BoxGeometry(t, t, 1).translate(0, y, 0)));
+  instanced(rails, steel, quay.length, along(0, 1, 1));
   const pier = mergeGeometries([new THREE.BoxGeometry(0.34, 1.1, 0.34).translate(0, 0.55, 0), new THREE.BoxGeometry(0.44, 0.1, 0.44).translate(0, 1.14, 0), new THREE.ConeGeometry(0.27, 0.14, 4, 1).rotateY(Math.PI / 4).translate(0, 1.26, 0)]);
   instanced(pier, granite, quay.length, (i) => { const [a, b] = quay[i]; dummy.position.set(a[0], 0, a[1]); dummy.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]); });
 
@@ -758,6 +766,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   sky.renderOrder = -30;
   sky.frustumCulled = false;
   scene.add(sky);
+  fuse(scene);
   return { walls, street, mirror, river: buildRiver(scene) };
 }
 
@@ -826,4 +835,24 @@ function tubeMaterial(r: number, g: number, b: number) {
       .replace('#include <opaque_fragment>', 'outgoingLight *= mix(.12 + .5 * pow(abs(dot(normalize(vN2), normalize(vE2))), 6.), 1., vFar);\n#include <opaque_fragment>');
   };
   return m;
+}
+
+/** Joins loose static meshes that share a material, one per 240 m block: hundreds of draw calls become a few. */
+function fuse(scene: THREE.Object3D) {
+  const by = new Map<string, THREE.Mesh[]>(), at = new THREE.Vector3();
+  for (const o of scene.children) {
+    if (o.type !== 'Mesh' || (o as THREE.InstancedMesh).isInstancedMesh || o.name || o.children.length || !o.frustumCulled || o.layers.mask !== 1 || o.renderOrder) continue;
+    const m = o as THREE.Mesh, g = m.geometry;
+    if (Array.isArray(m.material) || Object.keys(g.morphAttributes).length) continue;
+    m.updateMatrix(); g.computeBoundingSphere(); at.copy(g.boundingSphere!.center).applyMatrix4(m.matrix);
+    const k = `${m.material.uuid} ${Object.keys(g.attributes).sort()} ${Math.floor(at.x / 240)} ${Math.floor(at.z / 240)}`, l = by.get(k);
+    if (l) l.push(m); else by.set(k, [m]);
+  }
+  for (const l of by.values()) {
+    if (l.length < 3) continue;
+    const joined = mergeGeometries(l.map((m) => { const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); return g.applyMatrix4(m.matrix); }));
+    if (!joined) continue;
+    for (const m of l) scene.remove(m);
+    scene.add(new THREE.Mesh(joined, l[0].material));
+  }
 }
