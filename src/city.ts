@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FACADE_COLOR, FACADE_PARS } from './facade.glsl';
+import { CITY_GLOW, FACADE_COLOR, FACADE_PARS } from './facade.glsl';
 import { segDist, Walls, type CityMap, type P2, type Way } from './nav';
 import { buildPearl, FEET, globe, PEARL, rooftopNames } from './pearl';
 import { buildRiver } from './river';
@@ -181,12 +181,12 @@ class Facades {
         .replace('#include <common>', '#include <common>\nattribute vec2 fuv, edge; attribute vec3 info; varying vec2 vF, vE; varying vec3 vI; varying vec3 vWp; varying vec3 vWn;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvF = fuv; vE = edge; vI = info; vWp = position; vWn = normal;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + FACADE_PARS)
+        .replace('#include <common>', '#include <common>\n' + CITY_GLOW + FACADE_PARS)
         .replace('#include <color_fragment>', FACADE_COLOR)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .06, glassy);')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glow;')
         .replace('#include <fog_fragment>', `#include <fog_fragment>
-          { float md = length(vWp - cameraPosition); gl_FragColor.rgb += vec3(.052, .04, .05) * exp(-max(vWp.y, 0.) / 85.) * (1. - exp(-md * md / 1.6e6)); }`); // light-soaked river haze
+          { float md = length(vWp - cameraPosition); gl_FragColor.rgb += vec3(.026, .022, .032) * exp(-max(vWp.y, 0.) / 85.) * (1. - exp(-md * md / 1.6e6)) + GLOW * cityGlow(cameraPosition, (vWp - cameraPosition) / md, md); }`); // light-soaked river haze
     };
     return new THREE.Mesh(g, m);
   }
@@ -228,9 +228,14 @@ function addLandmarks(map: CityMap, f: Facades, scene: THREE.Object3D) {
   const hex = (w: number): P2[] => [[s, 0], [s - Math.min(w, s), Math.min(w, s)], [-s + Math.min(w, s), Math.min(w, s)], [-s, 0], [-s + Math.min(w, s), -Math.min(w, s)], [s - Math.min(w, s), -Math.min(w, s)]];
   const blade = (t: number) => rot(hex(s * (1 - 0.8 * Math.pow(t, 1.25))), sc, A);
   f.loft(Array.from({ length: 21 }, (_, i) => ({ y: (i / 20) * 418, p: blade((i / 20) * 0.85) })), 'edges', 0.52);
-  const wing = (sgn: number, inner: number, d: number) => rot(rect((s - 7 - inner) / 2, d).map(([x, z]) => [x + (sgn * (s - 7 + inner)) / 2, z] as P2), sc, A);
-  for (const g of [-1, 1]) f.loft([{ y: 418, p: wing(g, 15, 13) }, { y: 468, p: wing(g, 24, 9.5) }], 'edges', 0.52);
-  f.loft([{ y: 468, p: rot(rect(s - 7, 9.5), sc, A) }, { y: 492, p: rot(rect(s - 7, 8), sc, A) }], 'edges', 0.52);
+  const thick = (y: number) => s * (1 - 0.8 * Math.pow(y / 492, 1.25));
+  const wing = (sgn: number, inner: number, y: number) => { // the same blade carried on past either side of the opening
+    const w = thick(y), p: P2[] = [[inner, -w], [s - w, -w], [s, 0], [s - w, w], [inner, w]];
+    return rot(sgn > 0 ? p : p.map(([x, z]) => [-x, z] as P2).reverse(), sc, A);
+  };
+  for (const g of [-1, 1]) f.loft([{ y: 418, p: wing(g, 15, 418) }, { y: 468, p: wing(g, 24, 468) }], 'edges', 0.52);
+  f.loft([{ y: 468, p: blade(468 / 492) }, { y: 492, p: blade(1) }], 'edges', 0.52);
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(50, 0.6, thick(468) * 2 - 0.4).rotateY(-A).translate(sc[0], 467.8, sc[1]), new THREE.MeshBasicMaterial({ color: 0x2c343e }))); // soffit
 
   // light lines up the blade edges and around the aperture
   const lights: THREE.BufferGeometry[] = [];
@@ -240,8 +245,8 @@ function addLandmarks(map: CityMap, f: Facades, scene: THREE.Object3D) {
   };
   const spot = (x: number, z: number) => rot([[x, z]], sc, A)[0];
   for (const g of [-1, 1]) {
-    tube(spot(g * (s + 0.3), 0), 30, spot(g * (s + 0.3), 0), 418);
-    for (const d of [-1, 1]) { tube(spot(g * 15, d * 13), 418, spot(g * 24, d * 9.7), 468); tube(spot(-24, d * 9.7), 468, spot(24, d * 9.7), 468); tube(spot(-15, d * 13), 418, spot(15, d * 13), 418); tube(spot(-s + 7, d * 8.2), 492, spot(s - 7, d * 8.2), 492, 0.7); }
+    tube(spot(g * (s + 0.3), 0), 30, spot(g * (s + 0.3), 0), 492);
+    for (const d of [-1, 1]) { const lo = d * (thick(418) + 0.2), hi = d * (thick(468) + 0.2), top = d * (thick(492) + 0.2); tube(spot(g * 15, lo), 418, spot(g * 24, hi), 468); if (g > 0) { tube(spot(-24, hi), 468, spot(24, hi), 468); tube(spot(-15, lo), 418, spot(15, lo), 418); tube(spot(-s + 8, top), 492, spot(s - 8, top), 492, 0.7); } }
   }
   scene.add(new THREE.Mesh(mergeGeometries(lights), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.9, 2.5) })));
 
@@ -494,11 +499,20 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
       fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform vec3 fogColor, color; varying vec4 vM; varying vec3 vW; ${GLSL_NOISE}
         void main(){
           vec2 p = vW.xz; float d = distance(cameraPosition, vW);
+          float swell = noise(p * .07 + time * .12) - .5, chop = noise(p * 1.7 + vec2(-time, time * .8)), near = exp(-d / 90.);
           vec2 n = vec2(noise(p * .35 + time * .5) + noise(p * 1.1 - time * .7), noise(p * .3 - time * .4) + noise(p * .9 + time * .6)) - 1.;
-          vec2 uv = vM.xy / vM.w; vec3 r = vec3(0.);
-          for (int i = 0; i < 6; i++) r += texture2D(tDiffuse, uv + n * vec2(.012, .035) + vec2(0., (float(i) - 2.5) * .011)).rgb;
-          float fr = .35 + .5 * pow(1. - clamp((cameraPosition.y - vW.y) / d, 0., 1.), 3.);
-          gl_FragColor = vec4(fogged(vec3(.012, .02, .035) + r / 6. * fr, d * .6), 1.);
+          n += vec2(swell, swell * .8) + (chop - .5) * near;
+          // Each wave tilts towards a different height of the skyline, which draws lights out into long
+          // columns. Weighting by brightness keeps them brilliant instead of averaging them to grey.
+          vec2 uv = vM.xy / vM.w; vec3 r = vec3(0.); float sum = 0., graze = pow(1. - clamp((cameraPosition.y - vW.y) / d, 0., 1.), 4.);
+          for (int i = 0; i < 8; i++) {
+            float o = (float(i) - 3.5) / 3.5; vec3 c = min(texture2D(tDiffuse, uv + n * vec2(.009, .03) * mix(.45, 1., graze) + vec2(n.x * o * .004, o * abs(o) * .085 * graze)).rgb, vec3(2.2));
+            float k = exp(-o * o * 1.6) * (.22 + dot(c, vec3(.3, .5, .2))); r += c * k; sum += k;
+          }
+          r /= sum;
+          float facet = mix(1., .62 + .75 * smoothstep(.3, .72, noise(p * vec2(.55, .4) + vec2(time * .35, -time * .5)) * .6 + chop * .4), exp(-d / 420.));
+          float fr = .3 + .66 * graze;
+          gl_FragColor = vec4(fogged(vec3(.006, .012, .026) + r * fr * facet, d * .6), 1.);
         }`,
     },
   });
@@ -625,6 +639,21 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const pier = mergeGeometries([new THREE.BoxGeometry(0.34, 1.1, 0.34).translate(0, 0.55, 0), new THREE.BoxGeometry(0.44, 0.1, 0.44).translate(0, 1.14, 0), new THREE.ConeGeometry(0.27, 0.14, 4, 1).rotateY(Math.PI / 4).translate(0, 1.26, 0)]);
   instanced(pier, granite, quay.length, (i) => { const [a, b] = quay[i]; dummy.position.set(a[0], 0, a[1]); dummy.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]); });
 
+  { // a line of light under the coping, all along the water. It never gets thinner than about a pixel, so it still reads from the far bank
+    const pos: number[] = [], side: number[] = [];
+    for (const [a, b] of quay) {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nx = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l;
+      const o = map.water.some((r) => pointIn(mx + nx, mz + nz, r)) ? 0.24 : -0.24;
+      for (const [p, s] of [[a, -1], [b, -1], [b, 1], [a, -1], [b, 1], [a, 1]] as const) { pos.push(p[0] + nx * o, 0.3, p[1] + nz * o); side.push(s); }
+    }
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('side', new THREE.Float32BufferAttribute(side, 1));
+    const line = new THREE.Mesh(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide,
+      vertexShader: 'attribute float side; varying float k; void main(){ float h = max(.035, distance(cameraPosition, position) * .0008); k = mix(1., .5, smoothstep(.05, .6, h)); gl_Position = projectionMatrix * viewMatrix * vec4(position + vec3(0., side * h + max(h - .1, 0.), 0.), 1.); }',
+      fragmentShader: 'varying float k; void main(){ gl_FragColor = vec4(vec3(2.6, 1.65, .8) * k, 1.); }' }));
+    line.frustumCulled = false;
+    scene.add(line);
+  }
+
   const street = buildStreet(map, scene, walls, pointIn);
   layer(street.zebra, -13.6, 'if (fract(vU.x / .9 + .25) < .5) discard; c = vec3(.4) * mix(.4, 1., smoothstep(.2, .5, noise(vW.xz * 5.) * .6 + noise(vW.xz * 23.) * .4)); c += wet(.4, vec2(0.));');
   layer(street.stops, -13.6, 'c = vec3(.36) * mix(.45, 1., smoothstep(.2, .5, noise(vW.xz * 7.)));');
@@ -633,13 +662,14 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const sky = new THREE.Mesh(new THREE.SphereGeometry(4500, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { fogColor: { value: FOG } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 d; uniform vec3 fogColor; ${GLSL_NOISE} void main(){ float h = max(normalize(d).y, 0.);
+    fragmentShader: `varying vec3 d; uniform vec3 fogColor; ${GLSL_NOISE} ${CITY_GLOW} void main(){ float h = max(normalize(d).y, 0.);
       vec3 n = normalize(d); vec2 p = n.xz / (h + .18) * 1.6; float c = 0., a = .5;
       for (int i = 0; i < 5; i++) { c += a * noise(p); p = p * 2.1 + 7.; a *= .5; }
-      vec3 base = mix(fogColor * 1.25 + vec3(.06, .035, .025) * exp(-h * 7.), vec3(.008, .011, .024), smoothstep(0., .6, h));
+      vec3 base = mix(fogColor * 1.25 + vec3(.05, .026, .02) * exp(-h * 8.), vec3(.004, .009, .025), smoothstep(0., .6, h));
       float east = .5 + .5 * n.x; // Lujiazui lights the sky from below
-      base += mix(vec3(.030, .024, .034), vec3(.075, .048, .072), east) * exp(-h * 3.2);
-      gl_FragColor = vec4(base + vec3(.095, .065, .062) * smoothstep(.42, .75, c) * (.35 + exp(-h * 2.5)), 1.); }`,
+      base += mix(vec3(.02, .022, .038), vec3(.042, .032, .056), east) * exp(-h * 3.2);
+      float lj = cityGlow(cameraPosition, n, 4000.), cloud = smoothstep(.42, .75, c);
+      gl_FragColor = vec4(base + GLOW * lj + cloud * (vec3(.04, .033, .045) * (.35 + exp(-h * 2.5)) + vec3(.16, .075, .085) * lj), 1.); }`,
   }));
   sky.renderOrder = -30;
   sky.frustumCulled = false;

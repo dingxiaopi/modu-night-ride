@@ -2,6 +2,15 @@
 // floodlighting and shopfronts. Styles: 0 old, 1 mid, 2 glass, 3 bund, 4 gold, 5 tower,
 // 6 bund stonework, 7 plain masonry, 9 roof, 11 exhibition hall. 12-15 are glass towers (2)
 // with an architectural lighting scheme: fins, washed piers, floor bands, lit edges.
+/** Light scattered by the river air around the Lujiazui towers, along a ray of length t. Used by the
+ *  sky and the facades alike, so towers further back sink into the same glow that rises behind them. */
+export const CITY_GLOW = /* glsl */ `
+float cityGlow(vec3 ro, vec3 rd, float t){
+  vec3 S = vec3(1., 1.5, 1.) / 430., p = (ro - vec3(420., 20., 130.)) * S, q = rd * S; float a = length(q); q /= a;
+  float tc = -dot(p, q); vec3 m = p + q * tc;
+  return exp(-dot(m, m)) * .5 * (tanh(clamp(1.2 * (t * a - tc), -9., 9.)) - tanh(clamp(-1.2 * tc, -9., 9.))); }
+const vec3 GLOW = vec3(.078, .043, .05);`;
+
 export const FACADE_PARS = /* glsl */ `
 uniform float time; uniform sampler2D tPlaster, tBrick, tSign, tScreen;
 varying vec2 vF, vE; varying vec3 vI; varying vec3 vWp; varying vec3 vWn;
@@ -242,14 +251,19 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
     float fin = mix(.25, 1. - smoothstep(.05, .12, min(f.x, 1. - f.x)), sharp);
     glow += mix(mix(a, b2, wave), vec3(.7, .72, .8), .45) * fin * (.25 + .75 * wave) * .55;
   }
+  if (st == 2. && look < -.5 && H < 70. && vWp.x > -620. && vWp.x < 800.) { // podiums and club houses: warm light washing up the walls
+    vec3 tone = mix(vec3(1., .68, .36), vec3(1., .84, .62), fract(seed * 5.7));
+    glow += tone * (1. - glassy * .85) * smoothstep(5.4, 5.8, vF.y) * (.13 * exp(-(vF.y - 5.) / 8.) + .07 * exp(-(H - vF.y) / 5.)) * mix(.35, 2., smoothstep(80., 600., dist));
+  }
   if (st == 5.) { // Shanghai Tower: a pale outer skin lit from each sky lobby, under a glowing crown
     float zy = mod(vF.y, 58.), top = smoothstep(H - 66., H - 30., vF.y);
+    float far = mix(1., 1.7, smoothstep(300., 1000., dist)); // the tallest tower has to lead from across the river
     glow *= mix(.8, 0., top);
-    glow += vec3(.62, .8, 1.) * (.9 * rule(vF.y, 58., 1.1) + .2 * exp(-zy / 13.) + .1 * exp(-(58. - zy) / 7.) + .34 * rule(vF.y, 4.1, .16) * (1. - top));
-    glow += vec3(.7, .86, 1.) * top * (.28 + .5 * smoothstep(H - 50., H, vF.y)) * (.55 + 1.1 * rule(vF.y, 4.1, .8)) * (.8 + .4 * rule(vF.x, 2.7, .5));
+    glow += vec3(.62, .8, 1.) * far * (.9 * rule(vF.y, 58., 1.1) + .2 * exp(-zy / 13.) + .1 * exp(-(58. - zy) / 7.) + .34 * rule(vF.y, 4.1, .16) * (1. - top));
+    glow += vec3(.7, .86, 1.) * far * top * (.28 + .5 * smoothstep(H - 50., H, vF.y)) * (.55 + 1.1 * rule(vF.y, 4.1, .8)) * (.8 + .4 * rule(vF.x, 2.7, .5));
   }
   if (look > -.5) { // tower lighting schemes; H is the top of the current tier
-    vec3 tone = towerTone(seed); float up = clamp(vF.y / H, 0., 1.), rise = .3 + .7 * smoothstep(.3, 1., up), body = smoothstep(6., 14., vF.y);
+    vec3 tone = towerTone(seed); float up = clamp(vF.y / H, 0., 1.), rise = .3 + .7 * smoothstep(.3, 1., up), body = smoothstep(6., 14., vF.y) * mix(1., 1.75, smoothstep(250., 900., dist)); // carry across the river
     if (look < .5) glow += tone * rule(vF.x, 5.4, .17) * 1.25 * rise * body;
     else if (look < 1.5) { float w = abs(fract(vF.x / 8.1) - .5) * 2.; glow += tone * (.025 + .42 * mix(pow(w, 5.), .17, smoothstep(.25, .7, fwidth(vF.x / 8.1)))) * (.3 + 1.1 * exp(-(H - vF.y) / 24.) + .8 * exp(-max(vF.y - 6., 0.) / 26.)) * body; }
     else if (look < 2.5) glow += tone * rule(vF.y, 12.3, .24) * 1.25 * rise * body;

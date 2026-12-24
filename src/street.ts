@@ -182,7 +182,7 @@ const lampPost = () => mergeGeometries([
 /** Signal pole on the kerb; the arm reaches over the road along +x... heads look down +z. */
 const signalPole = () => mergeGeometries([rod(V(0, 0, 0), V(0, 6, 0), 0.11, 8, 0.08), rod(V(0, 5.7, 0), V(4, 5.95, 0), 0.07, 6, 0.045), box(0.42, 1.22, 0.2, 3.6, 5.8, 0), box(0.42, 1.22, 0.2, 0.05, 3.3, 0.14), new THREE.CylinderGeometry(0.2, 0.22, 0.4, 8).translate(0, 0.2, 0)].map((g) => (g.index ? g.toNonIndexed() : g)));
 
-interface Item { x: number; z: number; r: number; k?: number; c?: number }
+interface Item { x: number; z: number; r: number; k?: number; c?: number | THREE.Color }
 interface Prop { x: number; z: number; mesh: THREE.InstancedMesh; i: number; m: THREE.Matrix4; t: number; h: number; v: number }
 
 export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, pointIn: (x: number, z: number, r: P2[]) => boolean): Street {
@@ -323,6 +323,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   for (const p of poles) post(p.x, p.z);
 
   // ---- riverside promenade: lamps, benches, flower beds, and places to stand
+  const UPLIT = new THREE.Color(3.4, 2.5, 1.5); // spotlights in the planters
   const views: Street['views'] = [], benches: Item[] = [], planters: Item[] = [], lampKind: Item[] = [];
   const paths = grid<{ a: P2; b: P2; r: number }>();
   for (const w of map.walks) for (let i = 1; i < w.p.length; i++) { const a = w.p[i - 1], b = w.p[i], r = w.w / 2; paths.add(Math.min(a[0], b[0]) - 4, Math.min(a[1], b[1]) - 4, Math.max(a[0], b[0]) + 4, Math.max(a[1], b[1]) + 4, { a, b, r }); }
@@ -341,7 +342,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
       const s = at(left, 8.4);
       if (step % 2 === 0 && roomy(s[0], s[1], 2.4)) hedges.push({ x: s[0], z: s[1], r: ry, k: 1 });
       const t = at(left, 12.5);
-      if (step % 3 === 1 && l > 5 && roomy(t[0], t[1], 3.4) && offPath(t[0], t[1], 0.6)) { trees.push({ x: t[0], z: t[1], r: step * 1.7, k: 0.8 + rnd(step) * 0.3 }); planters.push({ x: t[0], z: t[1], r: ry }); post(...t); }
+      if (step % 3 === 1 && l > 5 && roomy(t[0], t[1], 3.4) && offPath(t[0], t[1], 0.6)) { trees.push({ x: t[0], z: t[1], r: step * 1.7, k: 0.8 + rnd(step) * 0.3, c: UPLIT }); planters.push({ x: t[0], z: t[1], r: ry }); post(...t); }
     }
     left -= l;
   });
@@ -402,6 +403,14 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   place(lampKind, mergeGeometries([new THREE.CylinderGeometry(0.13, 0.16, 0.5, 10).translate(0, 0.25, 0), new THREE.CylinderGeometry(0.05, 0.06, 3.5, 8).translate(0, 2, 0), new THREE.CylinderGeometry(0.2, 0.16, 0.05, 14).translate(0, 4.52, 0), new THREE.CylinderGeometry(0.15, 0.12, 0.06, 14).translate(0, 3.75, 0)]), metal, { d1: 300 });
   place(lampKind, new THREE.CylinderGeometry(0.15, 0.125, 0.7, 12).translate(0, 4.14, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.3, 1.75, 1.15) }));
   place(lampKind, new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), glowMaterial(0xffb468, 0.2), { ground: -13 });
+  { // From a distance a lantern is smaller than a pixel; draw it as a point of light so the banks still sparkle.
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([...lampItems.map((q) => [q.x, 6.2, q.z]), ...lampKind.map((q) => [q.x, 4.2, q.z])].flat(), 3));
+    const far = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying float k; void main(){ vec4 p = viewMatrix * vec4(position, 1.); float d = -p.z; k = smoothstep(90., 260., d) * (.45 + .55 * exp(-d / 900.)); gl_Position = projectionMatrix * p; gl_PointSize = clamp(3400. / d, 4., 12.); }',
+      fragmentShader: 'varying float k; void main(){ float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vec3(2.4, 1.6, .85) * k * pow(max(0., 1. - r), 2.), 1.); }' }));
+    far.frustumCulled = false;
+    still.add(far);
+  }
   place(hedges, hedge(), leaves, { d1: 170, dry: true });
   place(hedges, paint(box(0.72, 0.42, 2.7, 0, 0.21, 0), 0x6c6a66), parts, { d1: 170, dry: true });
   const bikePaint = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.15 });
