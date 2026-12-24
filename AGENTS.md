@@ -1,0 +1,83 @@
+# 接手指南
+
+写给接手本项目的 AI 和开发者。先读本文，再看 [docs/FEATURES.md](docs/FEATURES.md)（已完成）和 [docs/ROADMAP.md](docs/ROADMAP.md)（待做）。
+
+## 与项目所有者协作
+- 用中文交流。对方不是图形技术背景，解释要通俗，少用术语。
+- 最看重画面还原度和精致程度。改完视觉内容必须自己截图检查，不能只看编译通过。
+
+## 命令
+```bash
+npm install
+npx vite --port 5178 --strictPort   # 开发
+npx tsc --noEmit                    # 类型检查
+npm run build                       # 类型检查加打包
+npm run map                         # 重新生成 public/map.json
+```
+重新转换人物需要 Blender：`Blender -b -P scripts/build-people.py -- <Rocketbox 素材目录> public/people`。
+
+## 结构
+| 文件 | 职责 |
+| --- | --- |
+| `src/main.ts` | 主循环、渲染设置、玩家、车流、行人、警察、任务、HUD、音效、调试接口 |
+| `src/city.ts` | 建筑几何、地标、地面层、江面倒影、天空；`buildCity()` 汇总全城 |
+| `src/facade.glsl.ts` | 建筑立面和屋顶着色器 |
+| `src/pearl.ts` | 东方明珠、会议中心球体、楼顶大字 |
+| `src/river.ts` | 船和尾迹，`buildRiver()` 返回每帧更新函数 |
+| `src/street.ts` | 街道设施、信号灯、近远细节切换、可撞飞物件 |
+| `src/cars.ts` | 车身形状 `SHAPES`、车漆着色器、车轮 |
+| `src/models.ts` | 车辆参数 `SPECS`、人物加载和动作、电瓶车 |
+| `src/nav.ts` | 地图类型、路网 `Graph`、2D 碰撞 `Walls` |
+| `scripts/build-map.mjs` | OSM 转游戏地图：去重、补楼高、分类 |
+
+数据流：`data/osm-raw.json` → `npm run map` → `public/map.json` → `buildCity()` / `Graph`。不要手改 `public/map.json`。
+
+## 约定
+- 单位为米，+x 向东，+z 向南，原点 31.238N 121.497E，范围 x ±1430、z ±890。投影公式见 `scripts/build-map.mjs`。
+- 建筑样式由顶点属性传给着色器，编号在 `src/city.ts` 的 `STYLE`；新增样式须同时改 `src/facade.glsl.ts`。
+- 街道设施用 `src/street.ts` 的 `place()` 摆放：按 120 m 分块实例化，`far`/`d0`/`d1` 控制近远模型和消失距离，`loose` 表示可撞飞，`dry` 表示不进倒影。它的矩阵已冻结，会动的物体不要放进去。
+- 贴地的面都放在 `GROUND_LAYER`，不写深度，靠 `renderOrder` 排序，以避免闪烁。
+- 红绿灯画面和车流共用 `city.ts` 的 `time`，不要另设时钟。
+- 新增第三方素材必须登记到 `THIRD_PARTY.md`。
+
+## 踩过的坑
+- 倒影相机必须关闭 `GROUND_LAYER`：地面材质会采样倒影贴图，否则形成反馈循环（WebGL 错误 1282）。
+- 主路网从 `PORTALS[0].to` 出发计算，换起点可能落在孤立路段；距离场使用 `Float64Array`。
+- 按路中线偏移放人或物时，要检查是否落进江里（`main.ts` 的 `wet()`）。
+- 车流里被抢车的司机从非 `tourist` 行人中选取，否则会被放到江边站位。
+- 浏览器窗口失去焦点时会限制帧率，页面上的 fps 不可靠，测性能用 `checks.perf()`。
+- 用 `replace` 注入 three.js 着色器时，目标字符串不匹配不会报错。升级 three 后须检查效果。
+
+## 调试
+- `/?play`：跳过开始页。
+- `/?cam=x,y,z,tx,ty,tz`：固定机位，适合截图。等 `document.body.dataset.fps` 有值后再截。
+- `/showroom.html?p=相机&t=目标`：单独看车；`?bike=1` 看单车；等 `dataset.ready`。
+- 开发模式有 `window.game`：`step(dt)`、`toggleCar()`、`crime()`、`view(yaw, pitch)`、`state`、`cars`、`peds`、`graph`、`street`、`renderer` 等。
+
+常用机位：
+
+| 位置 | `cam` 参数 |
+| --- | --- |
+| 东方明珠正面 | `-150,3,-330,-166,40,-431` |
+| 会议中心 | `-590,20,-470,-480,16,-380` |
+| 外滩街道 | `-1079.3,1.8,-194.3,-1068.7,5,-155.3` |
+| 浦东街道 | `168.3,1.8,-210.8,129.3,5,-221.2` |
+| 江边步道 | `-1000,2.2,-120,-985,1.5,-200` |
+| 游船 | `-893,6,-355,-840,5,-385` |
+| 轮渡码头 | `-850,5,330,-805,5,318` |
+| 陆家嘴俯瞰 | `-60,120,60,50,40,-200` |
+
+## 验证改动
+1. `npm run build` 通过。
+2. 用上表机位截图检查相关区域。
+3. 打开 `/?play`，在浏览器控制台运行：
+```js
+const c = await import('/tests/checks.js');
+c.shaders();        // 应为 []
+await c.peds();     // wet 应为 0
+c.traffic();        // nan 应为 0，longStuck 一般 0–3
+c.posts();          // 应全部挡住
+await c.perf();     // 只用于同机新旧对比
+c.deliveries(6);    // 会移除行人；done 应全部为 true
+```
+每项检查都会改变游戏状态，运行下一项前最好刷新页面。

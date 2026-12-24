@@ -1,0 +1,779 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { buildCity, FOG, FOG_DENSITY, GROUND_LAYER, time } from './city';
+import { Graph, type CityMap, type P2 } from './nav';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { setCarEnvironment } from './cars';
+import { signalState } from './street';
+import { loadPeople, makeCar, makePerson, SPECS, type CarKind } from './models';
+import './style.css';
+
+const $ = (id: string) => document.getElementById(id)!;
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+const params = new URLSearchParams(location.search);
+
+const button = document.getElementById('start') as HTMLButtonElement | null;
+if (button) button.disabled = true;
+const [map, sky] = await Promise.all([
+  fetch(`${import.meta.env.BASE_URL}map.json`).then((r) => r.json() as Promise<CityMap>),
+  new HDRLoader().loadAsync(`${import.meta.env.BASE_URL}tex/shanghai_bund.hdr`),
+  loadPeople((f) => { if (button) button.textContent = `加载中 ${Math.round(f * 100)}%`; }),
+]);
+
+// ---- renderer
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(FOG, FOG_DENSITY);
+// Reflections and ambient light come from a photographed night panorama of the Bund.
+sky.mapping = THREE.EquirectangularReflectionMapping;
+const environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(sky).texture;
+scene.environment = environment;
+scene.environmentIntensity = 0.11;
+setCarEnvironment(environment);
+scene.add(new THREE.HemisphereLight(0x8a9cd8, 0x6a4a30, 0.75));
+const moon = new THREE.DirectionalLight(0xa8bcff, 0.45);
+moon.position.set(-300, 500, 200);
+scene.add(moon);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 6000);
+camera.layers.enable(GROUND_LAYER);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 0.8);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const resize = () => {
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+};
+addEventListener('resize', resize);
+resize();
+
+const { walls, street, river } = buildCity(map, scene), { lamps, signals } = street;
+
+// A few real lights follow the street lamps nearest to the player.
+const LIGHTS = 5, lampLights = Array.from({ length: LIGHTS }, () => { const l = new THREE.PointLight(0xffd0a0, 0, 34, 1.7); scene.add(l); return l; });
+function updateLights(x: number, z: number) {
+  const near = lamps.map((l) => ({ l, d: Math.hypot(l[0] - x, l[1] - z) })).filter((q) => q.d < 46).sort((a, b) => a.d - b.d);
+  lampLights.forEach((light, i) => {
+    const q = near[i];
+    if (!q) { light.intensity = 0; return; }
+    light.position.set(q.l[0], 6, q.l[1]);
+    // fade to zero by the distance of the first lamp left out, so nothing pops
+    const edge = near[LIGHTS]?.d ?? 46;
+    light.intensity = 75 * clamp((edge - q.d) / 7, 0, 1);
+  });
+}
+
+// ---- street graph, including the Renmin Road tunnel as a cross-river link
+const graph = new Graph(map.roads, map.bounds);
+graph.prune(walls);
+const PORTALS: { from: P2; to: P2 }[] = [
+  { from: [-1153.7, 757.3], to: [613.7, 528.5] },
+  { from: [610.9, 518.5], to: [-1143, 723.5] },
+  // The real bores are one-way; both mouths work here so GPS never leads to a dead end.
+  { from: [-1143, 723.5], to: [613.7, 528.5] },
+  { from: [613.7, 528.5], to: [-1143, 723.5] },
+];
+for (const p of PORTALS.slice(0, 2)) graph.link(graph.nearest(...p.from), graph.nearest(...p.to), 7, true, false, true, '人民路隧道');
+// Start from a portal: it is certain to belong to the main network on both banks.
+const mainland = graph.field(graph.nearest(...PORTALS[0].to), true);
+const usable = (_: unknown, i: number) => mainland[i] < Infinity;
+const wide = (n: { e: { w: number; tunnel: boolean }[] }, i: number) => usable(n, i) && n.e.length > 1 && n.e.some((e) => e.w >= 7 && !e.tunnel);
+
+// ---- actors
+interface Car {
+  kind: CarKind; x: number; z: number; h: number; v: number; hp: number; driver: 'none' | 'ai' | 'cop' | 'player';
+  group: THREE.Group; siren: THREE.Mesh[]; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number;
+}
+interface Ped { x: number; z: number; h: number; way: P2[]; i: number; dir: number; speed: number; panic: number; down: number; side: number; phase: number; tourist: boolean; still: number | null; m: ReturnType<typeof makePerson> }
+const cars: Car[] = [], peds: Ped[] = [];
+
+function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver']) {
+  const c: Car = { kind, x, z, h, v: 0, hp: 100, driver, from: -1, to: -1, stuck: 0, off: 0, pv: 0, ph: h, steer: 0, spin: 0, ...makeCar(kind) };
+  scene.add(c.group);
+  cars.push(c);
+  return c;
+}
+const removeCar = (c: Car) => { scene.remove(c.group); cars.splice(cars.indexOf(c), 1); };
+
+const start = graph.nodes[graph.nearest(-1040, -180, wide)];
+const player = { x: start.x, z: start.z, h: Math.PI / 2, car: null as Car | null, m: makePerson('player'), hp: 100 };
+scene.add(player.m.group);
+let money = 200, wanted = 0, unseen = 0, bust = 0, crimeCooldown = 0, portalArmed = true, portalAt = 0, playing = false;
+
+const me = () => player.car ?? player;
+const distMe = (o: { x: number; z: number }) => Math.hypot(o.x - me().x, o.z - me().z);
+
+/** Random drivable node in a ring around the player, on the same bank. */
+function nodeNear(min: number, max: number) {
+  for (let k = 0; k < 400; k++) {
+    const i = Math.floor(Math.random() * graph.nodes.length), n = graph.nodes[i];
+    const d = distMe(n);
+    if (d > min && d < max && wide(n, i)) return i;
+  }
+  return -1;
+}
+function placeOnRoad(c: Car, i: number) {
+  const n = graph.nodes[i], out = n.e.filter((e) => e.legal && !e.tunnel);
+  if (!out.length) return false;
+  const e = out[Math.floor(Math.random() * out.length)], t = graph.nodes[e.to];
+  if (cars.some((o) => o !== c && Math.hypot(o.x - n.x, o.z - n.z) < 9)) return false;
+  Object.assign(c, { x: n.x, z: n.z, h: Math.atan2(t.x - n.x, t.z - n.z), v: 6, from: i, to: e.to, stuck: 0, off: laneOffset(e.w) });
+  return true;
+}
+const laneOffset = (w: number) => (w < 6 ? 0.8 : w / 4);
+
+const TRAFFIC = 42, PEDS = 46;
+for (let i = 0; i < TRAFFIC; i++) {
+  const c = spawnCar((['taxi', 'taxi', 'sedan', 'sedan', 'suv', 'ev', 'mpv', 'suv', 'm3', 'my', 'my'] as const)[i % 11], 0, 0, 0, 'ai');
+  for (let k = 0; k < 20; k++) { const n = nodeNear(15, 380); if (n >= 0 && placeOnRoad(c, n)) break; }
+}
+spawnCar('ebike', start.x + 1.5, start.z + 2, 0.3, 'none');
+
+const pedWays = [...map.walks.filter((w) => w.k !== 'steps').map((w) => ({ p: w.p, o: 0.7 })),
+  ...map.roads.filter((r) => r.w >= 7 && !r.b).map((r) => ({ p: r.p, o: r.w / 2 + 2.9 }))].filter((w) => w.p.length > 1);
+const wet = (x: number, z: number) => map.water.some((r) => {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < ((r[j][0] - r[i][0]) * (z - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
+  return c;
+});
+function placePed(p: Ped, min: number, max: number) {
+  p.still = null;
+  if (p.tourist) for (let k = 0; k < 60; k++) { // sightseers line the balustrade when the river is close
+    const v = street.views[Math.floor(Math.random() * street.views.length)], d = Math.hypot(v.x - me().x, v.z - me().z);
+    if (d < min * 0.4 || d > max || peds.some((o) => o !== p && o.still !== null && Math.hypot(o.x - v.x, o.z - v.z) < 1.2)) continue;
+    const h = v.h + rnd(-0.5, 0.5);
+    Object.assign(p, { x: v.x, z: v.z, h, still: h, panic: 0, down: 0 });
+    return;
+  }
+  for (let k = 0; k < 200; k++) {
+    const w = pedWays[Math.floor(Math.random() * pedWays.length)], i = Math.floor(Math.random() * (w.p.length - 1));
+    const [x, z] = w.p[i], d = Math.hypot(x - me().x, z - me().z);
+    if (d < min || d > max || wet(x, z) || wet(x + w.o, z)) continue;
+    Object.assign(p, { x: x + w.o, z, way: w.p, i: i + 1, dir: 1, side: Math.random() < 0.5 ? w.o : -w.o, panic: 0, down: 0 });
+    return;
+  }
+}
+for (let i = 0; i < PEDS; i++) {
+  const p: Ped = { tourist: i % 4 === 0, still: null, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 0, dir: 1, speed: rnd(1.1, 1.7), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m: makePerson('civilian') };
+  scene.add(p.m.group);
+  peds.push(p);
+  placePed(p, 5, 170);
+}
+
+// ---- input
+const keys = new Set<string>();
+let yaw = -Math.PI / 2, pitch = 0.2, lastLook = -9;
+addEventListener('keydown', (e) => {
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (e.repeat || !playing) return;
+  keys.add(e.code);
+  if (e.code === 'KeyE' || e.code === 'KeyF') toggleCar();
+  if (e.code === 'KeyM') $('map').classList.toggle('big');
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+addEventListener('mousemove', (e) => {
+  if (!playing || (document.pointerLockElement !== renderer.domElement && !e.buttons)) return;
+  yaw -= e.movementX * 0.0026;
+  pitch = clamp(pitch + e.movementY * 0.002, -0.35, 1.2);
+  lastLook = time.value;
+});
+renderer.domElement.addEventListener('click', () => { if (playing) void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {}); });
+$('start').addEventListener('click', () => { playing = true; $('intro').remove(); audio(); say('去黄色光柱处取餐。附近有一辆电瓶车，按 E 骑上'); });
+const down = (...c: string[]) => c.some((k) => keys.has(k));
+
+// ---- sound: synthesised engine and siren
+let sound: { engine: OscillatorNode; eg: GainNode; siren: OscillatorNode; sg: GainNode } | null = null;
+function audio() {
+  const ac = new AudioContext(), lp = ac.createBiquadFilter();
+  lp.frequency.value = 420;
+  const osc = (type: OscillatorType, out: AudioNode) => {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; g.gain.value = 0; o.connect(g).connect(out); o.start();
+    return [o, g] as const;
+  };
+  lp.connect(ac.destination);
+  const [engine, eg] = osc('sawtooth', lp), [siren, sg] = osc('triangle', ac.destination);
+  sound = { engine, eg, siren, sg };
+}
+
+// ---- messages and crime
+let msgUntil = 0;
+function say(t: string, secs = 4) { $('msg').textContent = t; msgUntil = time.value + secs; }
+function crime(level: number, why: string) {
+  if (crimeCooldown > 0 && level <= wanted) return;
+  const next = clamp(Math.max(level, wanted + (crimeCooldown > 0 ? 0 : 1)), 0, 5);
+  crimeCooldown = 5;
+  unseen = 0;
+  if (next > wanted) say(`${why}，通缉 ${next} 星！`);
+  wanted = next;
+}
+
+function toggleCar() {
+  if (player.car) {
+    const c = player.car;
+    if (Math.abs(c.v) > 8) return say('车速太快，先减速', 1.5);
+    c.driver = 'none';
+    player.car = null;
+    player.x = c.x + Math.cos(c.h) * 1.7;
+    player.z = c.z - Math.sin(c.h) * 1.7;
+    player.h = c.h;
+    walls.resolve(player, 0.35);
+  street.posts(player, 0.25);
+    return;
+  }
+  const near = cars.filter((c) => Math.hypot(c.x - player.x, c.z - player.z) < 4.2).sort((a, b) => distMe(a) - distMe(b))[0];
+  if (!near) return;
+  if (near.driver === 'ai') crime(1, '当街抢车');
+  if (near.driver === 'cop') crime(3, '抢夺警车');
+  if (near.driver !== 'none') {
+    const p = peds.filter((q) => !q.tourist).reduce((a, b) => (distMe(a) > distMe(b) ? a : b)); // the evicted driver runs off
+    placePed(p, 0, 400);
+    Object.assign(p, { x: near.x + Math.cos(near.h) * 1.8, z: near.z - Math.sin(near.h) * 1.8, panic: 9 });
+  }
+  near.driver = 'player';
+  near.v *= 0.3;
+  player.car = near;
+  yaw = near.h + Math.PI;
+  say(SPECS[near.kind].label, 1.5);
+}
+
+// ---- delivery missions
+const FOODS = ['生煎馒头', '小笼包', '葱油拌面', '蟹粉豆腐', '排骨年糕', '粢饭团', '鲜肉月饼', '白斩鸡'];
+const mission = { stage: 'pickup' as 'pickup' | 'drop', node: -1, left: 0, total: 0, pay: 0, food: '', street: '', done: 0, dist: new Float64Array() };
+const beacon = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 60, 32, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({
+  transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: 'varying float y; void main(){ y = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: 'varying float y; void main(){ gl_FragColor = vec4(vec3(1., .72, .1) * pow(1. - y, 3.) * .9, 1.); }',
+}));
+scene.add(beacon);
+function setTarget(stage: 'pickup' | 'drop') {
+  // Choose by driving distance, so a trip never turns into an endless detour.
+  const reach = graph.field(graph.nearest(me().x, me().z, usable), stage === 'drop'), [lo, hi] = stage === 'pickup' ? [70, 320] : [450, 1500];
+  const fits = graph.nodes.map((_, k) => k).filter((k) => wide(graph.nodes[k], k) && reach[k] > lo && reach[k] < hi);
+  const i = fits.length ? fits[Math.floor(Math.random() * fits.length)] : nodeNear(40, 3000);
+  Object.assign(mission, { stage, node: i, dist: graph.field(i, true) });
+  const n = graph.nodes[i];
+  mission.street = n.e.find((e) => e.name && !e.tunnel)?.name ?? '小路';
+  beacon.position.set(n.x, 0, n.z);
+  if (stage === 'drop') {
+    const d = mission.dist[graph.nearest(me().x, me().z, usable)];
+    mission.total = mission.left = Math.round(25 + d / 8.5);
+    mission.pay = Math.round(20 + d / 12);
+  } else mission.food = FOODS[Math.floor(Math.random() * FOODS.length)];
+}
+setTarget('pickup');
+function updateMission(dt: number) {
+  const n = graph.nodes[mission.node];
+  if (mission.stage === 'drop') {
+    mission.left -= dt;
+    if (mission.left <= 0) { say('超时了，差评一个。去接下一单吧'); setTarget('pickup'); return; }
+  }
+  if (Math.hypot(n.x - me().x, n.z - me().z) > 6 || Math.abs(player.car?.v ?? 0) > 9) return;
+  if (mission.stage === 'pickup') { setTarget('drop'); say(`取到${mission.food}，送到${mission.street}！`); }
+  else {
+    const tip = Math.round(mission.left / 3);
+    money += mission.pay + tip;
+    mission.done++;
+    if (player.car) player.car.hp = 100;
+    say(`送达！+¥${mission.pay}，准时小费 ¥${tip}`);
+    setTarget('pickup');
+  }
+}
+
+// ---- vehicle simulation
+function moveCar(c: Car, throttle: number, steer: number, brake: boolean, dt: number) {
+  const s = SPECS[c.kind], power = c.hp > 0 ? 1 : 0.25;
+  if (brake) c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), 26 * dt);
+  else if (throttle * c.v < 0) c.v += throttle * 24 * dt;
+  else c.v += throttle * s.acc * power * (1 - Math.abs(c.v) / (throttle < 0 ? 12 : s.top)) * dt;
+  if (!throttle) c.v *= 1 - 0.5 * dt;
+  c.h = wrap(c.h - steer * s.turn * clamp(c.v / 7, -1, 1) * (1 - 0.55 * clamp(Math.abs(c.v) / s.top, 0, 1)) * (brake ? 1.35 : 1) * dt);
+  const steps = Math.max(1, Math.ceil((Math.abs(c.v) * dt) / 0.5));
+  for (let i = 0; i < steps; i++) {
+    c.x += (Math.sin(c.h) * c.v * dt) / steps;
+    c.z += (Math.cos(c.h) * c.v * dt) / steps;
+    for (const e of c.kind === 'ebike' ? [0] : [s.len / 2 - s.r, -s.len / 2 + s.r]) {
+      const p = { x: c.x + Math.sin(c.h) * e, z: c.z + Math.cos(c.h) * e }, ox = p.x, oz = p.z;
+      const hit = walls.resolve(p, s.r);
+      if (!hit) continue;
+      c.x += p.x - ox;
+      c.z += p.z - oz;
+      const into = -(Math.sin(c.h) * hit[0] + Math.cos(c.h) * hit[1]) * Math.sign(c.v || 1);
+      if (into > 0) {
+        if (Math.abs(c.v) * into > 8) c.hp -= Math.abs(c.v) * into * 0.5;
+        c.v *= 1 - 0.75 * into;
+        // glance along the wall instead of sticking to it
+        const side = Math.sign(Math.cos(c.h) * hit[0] - Math.sin(c.h) * hit[1]) || 1;
+        c.h += side * Math.sign(e || 1) * (1 - into) * 0.05;
+      }
+    }
+  }
+}
+/** Trees and poles stop a vehicle; bikes, bins and bollards go flying. */
+function streetHits(c: Car) {
+  const s = SPECS[c.kind];
+  for (const e of c.kind === 'ebike' ? [0] : [s.len / 2 - s.r, -s.len / 2 + s.r]) {
+    const p = { x: c.x + Math.sin(c.h) * e, z: c.z + Math.cos(c.h) * e }, ox = p.x, oz = p.z;
+    if (street.posts(p, s.r - 0.15)) {
+      c.x += p.x - ox; c.z += p.z - oz;
+      const l = Math.hypot(p.x - ox, p.z - oz) || 1, into = Math.max(0, -((Math.sin(c.h) * (p.x - ox) + Math.cos(c.h) * (p.z - oz)) / l) * Math.sign(c.v || 1));
+      if (Math.abs(c.v) * into > 6) c.hp -= Math.abs(c.v) * into * 0.5;
+      c.v *= 1 - 0.8 * into;
+    }
+    if (Math.abs(c.v) > 1.5) c.v *= 0.96 ** street.knock(ox, oz, c.h, c.v, s.r);
+  }
+}
+function steerTo(c: Car, x: number, z: number) {
+  return clamp(-wrap(Math.atan2(x - c.x, z - c.z) - c.h) * 2.4, -1, 1);
+}
+
+function driveAI(c: Car, dt: number) {
+  if (distMe(c) > 430 || c.to < 0 || c.stuck > 6) {
+    const n = nodeNear(150, 400);
+    if (n >= 0) placeOnRoad(c, n);
+    return;
+  }
+  let a = graph.nodes[c.from], b = graph.nodes[c.to];
+  let len = Math.hypot(b.x - a.x, b.z - a.z) || 1, ux = (b.x - a.x) / len, uz = (b.z - a.z) / len;
+  let along = (c.x - a.x) * ux + (c.z - a.z) * uz;
+  for (let k = 0; along > len - 2 && k < 4; k++) {
+    const all = b.e.filter((e) => e.legal && !e.tunnel && e.to !== c.from);
+    const opts = all.filter((e) => e.w >= 6);
+    const e = (opts.length ? opts : all)[Math.floor(Math.random() * (opts.length || all.length))];
+    if (!e) { c.stuck = 99; return; }
+    c.from = c.to; c.to = e.to; c.off = laneOffset(e.w);
+    a = b; b = graph.nodes[c.to];
+    len = Math.hypot(b.x - a.x, b.z - a.z) || 1; ux = (b.x - a.x) / len; uz = (b.z - a.z) / len;
+    along = (c.x - a.x) * ux + (c.z - a.z) * uz;
+  }
+  // right-hand traffic: the lane sits to the right of the centreline
+  const t = Math.min(len, Math.max(0, along) + 7);
+  const steer = steerTo(c, a.x + ux * t - uz * c.off, a.z + uz * t + ux * c.off);
+  let want = 13 * (1 - 0.6 * Math.abs(steer));
+  const fx = Math.sin(c.h), fz = Math.cos(c.h);
+  const block = (x: number, z: number, wide: number) => {
+    const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz;
+    if (f > 0 && f < 6 + c.v * 1.1 && Math.abs(dx * fz - dz * fx) < wide) want = Math.min(want, Math.max(0, (f - 6.5) * 1.2));
+  };
+  for (const o of cars) if (o !== c) block(o.x, o.z, 1.9);
+  for (const p of peds) if (!p.down) block(p.x, p.z, 1.5);
+  if (!player.car) block(player.x, player.z, 1.6);
+  for (const s of signals) { // hold at the stop line on red
+    const dx = s.x - c.x, dz = s.z - c.z;
+    if (Math.abs(dx) > 26 || Math.abs(dz) > 26 || s.ux * fx + s.uz * fz < 0.8) continue;
+    const f = dx * s.ux + dz * s.uz, state = signalState(s);
+    if (f < 1 || f > 7 + c.v * 1.2 || Math.abs(dx * s.uz - dz * s.ux) > s.half) continue;
+    if (state === 2 || (state === 1 && f > 9)) want = Math.min(want, Math.max(0, (f - 3) * 1.1));
+  }
+  c.stuck = c.v < 0.6 ? c.stuck + dt * (distMe(c) > 60 ? 0.35 : 0.2) : 0;
+  moveCar(c, clamp((want - c.v) * 0.5, 0, 1), steer, c.v > want + 1, dt);
+}
+
+let copField = new Float64Array(), copTimer = 0;
+function driveCop(c: Car, dt: number) {
+  const m = me(), d = distMe(c);
+  let tx = m.x, tz = m.z;
+  if (d > 30 || walls.ray(c.x, c.z, m.x, m.z) < 1) {
+    if (c.to < 0 || Math.hypot(graph.nodes[c.to].x - c.x, graph.nodes[c.to].z - c.z) < 7) {
+      const n = c.to < 0 ? graph.nearest(c.x, c.z, usable) : graph.next(c.to, copField);
+      if (n >= 0) c.to = n;
+    }
+    if (c.to >= 0) { tx = graph.nodes[c.to].x; tz = graph.nodes[c.to].z; }
+  } else c.to = -1;
+  c.stuck = Math.abs(c.v) < 1.5 && d > 8 ? c.stuck + dt : Math.max(0, c.stuck - dt * 2);
+  if (c.stuck > 1.6) { // back out, then re-plan
+    moveCar(c, -1, -steerTo(c, tx, tz), false, dt);
+    if (c.stuck > 3) { c.stuck = 0; c.to = -1; }
+    return;
+  }
+  const steer = steerTo(c, tx, tz);
+  const want = d < 9 && !player.car ? 0 : (22 + wanted * 4) * (1 - 0.65 * Math.abs(steer));
+  moveCar(c, clamp(want - c.v, 0, 1), steer, c.v > want + 3, dt);
+}
+
+function collideCars() {
+  for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
+    const a = cars[i], b = cars[j];
+    if (Math.abs(a.x - b.x) > 6 || Math.abs(a.z - b.z) > 6) continue;
+    const la = SPECS[a.kind].len / 2 - 1, lb = SPECS[b.kind].len / 2 - 1, r = SPECS[a.kind].r + SPECS[b.kind].r - 0.1;
+    for (const p of [la, -la]) for (const q of [lb, -lb]) {
+      const dx = b.x + Math.sin(b.h) * q - a.x - Math.sin(a.h) * p, dz = b.z + Math.cos(b.h) * q - a.z - Math.cos(a.h) * p;
+      const d = Math.hypot(dx, dz);
+      if (d >= r || d < 1e-4) continue;
+      const nx = dx / d, nz = dz / d, push = (r - d) / 2;
+      a.x -= nx * push; a.z -= nz * push; b.x += nx * push; b.z += nz * push;
+      const va = (Math.sin(a.h) * nx + Math.cos(a.h) * nz) * a.v, vb = (Math.sin(b.h) * nx + Math.cos(b.h) * nz) * b.v, rel = va - vb;
+      if (rel <= 0) continue;
+      a.v -= (Math.sin(a.h) * nx + Math.cos(a.h) * nz) * rel * 0.6;
+      b.v += (Math.sin(b.h) * nx + Math.cos(b.h) * nz) * rel * 0.6;
+      if (rel > 6) { a.hp -= rel * 0.6; b.hp -= rel * 0.6; }
+      if (player.car && (a === player.car || b === player.car) && rel > 7) {
+        const other = a === player.car ? b : a;
+        const mine = a === player.car ? va : -vb; // only blame the player for their own momentum
+        if (other.driver === 'cop') { if (mine > 9) crime(2, '冲撞警车'); }
+        else if (other.driver === 'ai' && mine > 12) crime(1, '肇事');
+      }
+    }
+  }
+}
+
+function updatePed(p: Ped, dt: number) {
+  if (p.down > 0) {
+    p.down -= dt;
+    p.m.group.rotation.set(-Math.PI / 2, p.h, 0, 'YXZ');
+    p.m.group.position.set(p.x, 0.15, p.z);
+    if (p.down <= 0) placePed(p, 60, 170);
+    return;
+  }
+  if (distMe(p) > 190) placePed(p, 70, 170);
+  p.panic = Math.max(0, p.panic - dt);
+  for (const c of cars) {
+    const dx = p.x - c.x, dz = p.z - c.z, d2 = dx * dx + dz * dz;
+    if (d2 > 200) continue;
+    if (c.driver === 'player' && Math.abs(c.v) > 11) p.panic = Math.max(p.panic, 3);
+    const f = dx * Math.sin(c.h) + dz * Math.cos(c.h), s = dx * Math.cos(c.h) - dz * Math.sin(c.h);
+    if (Math.abs(f) < SPECS[c.kind].len / 2 + 0.2 && Math.abs(s) < SPECS[c.kind].r + 0.1 && Math.abs(c.v) > 5) {
+      p.down = 7;
+      if (c.driver === 'player') { money = Math.max(0, money - 50); crime(wanted + 1, '撞倒行人'); }
+      return;
+    }
+  }
+  let sp = p.speed;
+  if (p.panic) {
+    sp = 4.6;
+    const away = Math.atan2(p.x - me().x, p.z - me().z);
+    p.h += wrap(away - p.h) * Math.min(1, dt * 6);
+  } else if (p.still !== null) {
+    sp = 0;
+    p.h += wrap(p.still + Math.sin(time.value * 0.13 + p.phase * 9) * 0.35 - p.h) * Math.min(1, dt);
+  } else {
+    const a = p.way[p.i - p.dir], b = p.way[p.i];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, side = p.side * p.dir, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l;
+    let tx = b[0] + nx * side, tz = b[1] + nz * side;
+    if (wet(tx, tz)) { tx = b[0] - nx * side; tz = b[1] - nz * side; } // keep to the landward side of the path
+    if (Math.hypot(tx - p.x, tz - p.z) < 1.2) {
+      if (!p.way[p.i + p.dir]) p.dir *= -1;
+      p.i += p.dir;
+    }
+    p.h += wrap(Math.atan2(tx - p.x, tz - p.z) - p.h) * Math.min(1, dt * 5);
+  }
+  p.x += Math.sin(p.h) * sp * dt;
+  p.z += Math.cos(p.h) * sp * dt;
+  walls.resolve(p, 0.3);
+  if (distMe(p) < 70 || (p.phase = -p.phase) > 0) p.m.move(sp, distMe(p) < 70 ? dt : dt * 2);
+  p.m.group.rotation.set(0, p.h, 0);
+  p.m.group.position.set(p.x, 0, p.z);
+  p.m.group.visible = !!shot || distMe(p) < 150;
+}
+
+// ---- officers on foot
+interface Officer { x: number; z: number; h: number; v: number; down: number; car: Car; out: boolean; m: ReturnType<typeof makePerson> }
+const officers: Officer[] = Array.from({ length: 4 }, () => {
+  const m = makePerson('officer');
+  m.group.visible = false;
+  scene.add(m.group);
+  return { x: 0, z: 0, h: 0, v: 0, down: 0, car: cars[0], out: false, m };
+});
+const onFoot = (c: Car) => officers.some((o) => o.out && o.car === c && !o.down);
+function updateOfficers(dt: number) {
+  const slow = !player.car || Math.abs(player.car.v) < 3;
+  for (const c of cars) {
+    if (c.driver !== 'cop' || !wanted || !slow || Math.abs(c.v) > 2.5 || distMe(c) > 18 || officers.some((o) => o.out && o.car === c)) continue;
+    const o = officers.find((q) => !q.out);
+    if (!o) break;
+    const side = SPECS[c.kind].r + 0.5; // steps out of the driver's door (left-hand drive)
+    Object.assign(o, { x: c.x + Math.cos(c.h) * side, z: c.z - Math.sin(c.h) * side, h: c.h, v: 0, down: 0, car: c, out: true });
+    o.m.group.visible = true;
+  }
+  for (const o of officers) {
+    if (!o.out) continue;
+    const gone = !cars.includes(o.car);
+    if (gone || distMe(o) > 150) { o.out = false; o.m.group.visible = false; continue; }
+    if (o.down > 0) {
+      o.down -= dt;
+      o.m.group.rotation.set(-Math.PI / 2, o.h, 0, 'YXZ');
+      o.m.group.position.set(o.x, 0.15, o.z);
+      if (o.down <= 0) { o.out = false; o.m.group.visible = false; }
+      continue;
+    }
+    for (const c of cars) {
+      const dx = o.x - c.x, dz = o.z - c.z, f = dx * Math.sin(c.h) + dz * Math.cos(c.h), s = dx * Math.cos(c.h) - dz * Math.sin(c.h);
+      const hl = SPECS[c.kind].len / 2 + 0.3, r = SPECS[c.kind].r + 0.35;
+      if (Math.abs(f) > hl || Math.abs(s) > r) continue;
+      if (Math.abs(c.v) > 6) { o.down = 6; if (c.driver === 'player') crime(3, '撞倒警察'); break; }
+      const push = (r - Math.abs(s)) * (s < 0 ? -1 : 1); // slide round the bodywork
+      o.x += Math.cos(c.h) * push; o.z -= Math.sin(c.h) * push;
+    }
+    // chase while the suspect is near, otherwise run back to the car
+    const chase = wanted > 0 && slow && distMe(o) < 32, side = SPECS[o.car.kind].r + 0.5;
+    const tx = chase ? me().x : o.car.x + Math.cos(o.car.h) * side, tz = chase ? me().z : o.car.z - Math.sin(o.car.h) * side;
+    const d = Math.hypot(tx - o.x, tz - o.z), reach = chase ? (player.car ? 1.9 : 1.0) : 0.7;
+    if (!chase && d < 1.2) { o.out = false; o.m.group.visible = false; continue; }
+    o.v += ((d > reach ? 5.1 : 0) - o.v) * Math.min(1, dt * 6);
+    o.h += wrap(Math.atan2(tx - o.x, tz - o.z) - o.h) * Math.min(1, dt * 9);
+    o.x += Math.sin(o.h) * o.v * dt; o.z += Math.cos(o.h) * o.v * dt;
+    walls.resolve(o, 0.3);
+    o.m.move(o.v, dt);
+    o.m.group.rotation.set(0, o.h, 0);
+    o.m.group.position.set(o.x, 0, o.z);
+  }
+}
+
+function updatePolice(dt: number) {
+  updateOfficers(dt);
+  crimeCooldown = Math.max(0, crimeCooldown - dt);
+  const cops = cars.filter((c) => c.driver === 'cop');
+  if (!wanted) {
+    for (const c of cops) if (distMe(c) > 120) removeCar(c); else moveCar(c, 0, 0, true, dt);
+    bust = 0;
+    return;
+  }
+  if ((copTimer -= dt) <= 0) {
+    copTimer = 0.8;
+    copField = graph.field(graph.nearest(me().x, me().z, usable), false);
+    if (cops.length < 1 + wanted) {
+      const n = nodeNear(110, 260);
+      if (n >= 0 && copField[n] < Infinity) { const c = spawnCar('police', 0, 0, 0, 'cop'); if (!placeOnRoad(c, n)) removeCar(c); else c.to = -1; }
+    }
+  }
+  let seen = false, close = false;
+  for (const c of cops) {
+    if (onFoot(c)) moveCar(c, 0, 0, true, dt); else driveCop(c, dt); // wait for the officer to get back in
+    const d = distMe(c);
+    if (d < 95 && walls.ray(c.x, c.z, me().x, me().z, true) === 1) seen = true;
+    if (d < 5 && player.car) close = true;
+    if (d > 500 || c.hp < -60) removeCar(c);
+  }
+  for (const o of officers) if (o.out && !o.down && distMe(o) < 2.6) close = seen = true;
+  unseen = seen ? 0 : unseen + dt;
+  if (unseen > 9) { wanted--; unseen = 0; say(wanted ? `甩开了一些，剩 ${wanted} 星` : '甩掉警察了！'); }
+  bust = close && Math.abs(player.car?.v ?? 0) < 3 ? bust + dt : Math.max(0, bust - dt * 2);
+  if (bust > 1.8) respawn('你被捕了', Math.min(money, 100 + wanted * 60));
+}
+
+function fade(title: string, then: () => void) {
+  $('fade').textContent = title;
+  $('fade').classList.add('on');
+  then();
+  setTimeout(() => $('fade').classList.remove('on'), 1300);
+}
+function respawn(title: string, fine: number) {
+  fade(`${title}  -¥${fine}`, () => {
+    if (player.car) player.car.driver = 'none';
+    for (const c of cars.filter((q) => q.driver === 'cop')) removeCar(c);
+    const n = graph.nodes[nodeNear(150, 400)] ?? start;
+    Object.assign(player, { car: null, x: n.x, z: n.z, hp: 100 });
+    const old = cars.find((c) => c.kind === 'ebike' && c.driver === 'none');
+    if (old) removeCar(old);
+    spawnCar('ebike', n.x + 1.5, n.z + 1.5, 0, 'none');
+    money -= fine;
+    wanted = bust = unseen = 0;
+    setTarget('pickup');
+  });
+}
+
+function updatePortals() {
+  const m = me(), at = PORTALS.find((p) => Math.hypot(p.from[0] - m.x, p.from[1] - m.z) < 7);
+  if (!portalArmed) { portalArmed = time.value - portalAt > 5 || PORTALS.every((p) => [p.from, p.to].every((q) => Math.hypot(q[0] - m.x, q[1] - m.z) > 28)); return; }
+  if (!at) return;
+  portalArmed = false;
+  portalAt = time.value;
+  fade('人民路隧道', () => {
+    const n = graph.nodes[graph.nearest(...at.to)];
+    const out = n.e.filter((e) => e.legal && !e.tunnel)[0], t = out ? graph.nodes[out.to] : n;
+    const h = Math.atan2(t.x - n.x, t.z - n.z);
+    Object.assign(m, { x: n.x, z: n.z, h });
+    yaw = h + Math.PI;
+    copTimer = 0;
+  });
+}
+
+function updatePlayer(dt: number) {
+  const f = +down('KeyW', 'ArrowUp') - +down('KeyS', 'ArrowDown'), s = +down('KeyD', 'ArrowRight') - +down('KeyA', 'ArrowLeft');
+  const g = player.m.group, c = player.car;
+  if (c) {
+    moveCar(c, f, s, down('Space'), dt);
+    streetHits(c);
+    player.x = c.x; player.z = c.z;
+    g.visible = c.kind === 'ebike';
+    if (g.visible) { g.rotation.copy(c.group.rotation); g.position.set(c.x - Math.sin(c.h) * 0.27, 0.27, c.z - Math.cos(c.h) * 0.27); player.m.ride(dt); }
+    if (time.value - lastLook > 1.6 && Math.abs(c.v) > 3) yaw += wrap((c.v > 0 ? c.h + Math.PI : c.h) - yaw) * Math.min(1, dt * 2.6);
+    return;
+  }
+  g.visible = true;
+  const moving = f || s, sp = moving ? (down('ShiftLeft', 'ShiftRight') ? 6.2 : 1.9) : 0;
+  if (moving) {
+    // yaw points from the player to the camera; forward is the opposite way
+    const want = yaw + Math.PI + Math.atan2(-s, f);
+    player.h = wrap(player.h + wrap(want - player.h) * Math.min(1, dt * 12));
+    player.x += Math.sin(player.h) * sp * dt;
+    player.z += Math.cos(player.h) * sp * dt;
+  }
+  walls.resolve(player, 0.35);
+  for (const o of cars) {
+    const dx = player.x - o.x, dz = player.z - o.z, q = clamp(dx * Math.sin(o.h) + dz * Math.cos(o.h), -SPECS[o.kind].len / 2 + 1, SPECS[o.kind].len / 2 - 1);
+    const ex = dx - Math.sin(o.h) * q, ez = dz - Math.cos(o.h) * q, d = Math.hypot(ex, ez), r = SPECS[o.kind].r + 0.3;
+    if (d >= r || d < 1e-4) continue;
+    player.x += (ex / d) * (r - d); player.z += (ez / d) * (r - d);
+    if (Math.abs(o.v) > 7) player.hp -= Math.abs(o.v) * dt * 14;
+  }
+  player.hp = Math.min(100, player.hp + dt * 3);
+  if (player.hp <= 0) respawn('你进了医院', Math.min(money, 120));
+  player.m.move(sp, dt);
+  g.position.set(player.x, 0, player.z);
+  g.rotation.set(0, player.h, 0);
+}
+
+// ---- camera
+const look = new THREE.Vector3(player.x, 1.5, player.z);
+function updateCamera(dt: number) {
+  const m = me(), c = player.car, v = Math.abs(c?.v ?? 0);
+  look.lerp(new THREE.Vector3(m.x, c ? 1.5 : 1.55, m.z), look.distanceTo(new THREE.Vector3(m.x, 1.5, m.z)) > 30 ? 1 : 1 - Math.exp(-dt * 16));
+  let d = c ? (c.kind === 'ebike' ? 5 : 7.2) + v * 0.06 : 4.2;
+  const flat = d * Math.cos(pitch), x = look.x + Math.sin(yaw) * flat, z = look.z + Math.cos(yaw) * flat;
+  const full = d, free = walls.ray(look.x, look.z, x, z, true);
+  if (free < 1 && look.y + Math.sin(pitch) * d < 12) d = Math.max(1.2, d * free - 0.4);
+  const lift = c ? (full - d) * 0.55 : 0; // backed against a wall: rise over the roof instead of clipping into it
+  camera.position.set(look.x + Math.sin(yaw) * Math.cos(pitch) * d, Math.max(0.5, look.y + 0.5 + Math.sin(pitch) * d + lift), look.z + Math.cos(yaw) * Math.cos(pitch) * d);
+  camera.lookAt(look.x, look.y + 0.5, look.z);
+  const fov = 62 + v * 0.35;
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
+}
+
+// ---- HUD and minimap
+const S = 0.7, base = document.createElement('canvas');
+base.width = (map.bounds.maxX - map.bounds.minX) * S;
+base.height = (map.bounds.maxZ - map.bounds.minZ) * S;
+const mx = (x: number) => (x - map.bounds.minX) * S, mz = (z: number) => (z - map.bounds.minZ) * S;
+{
+  const g = base.getContext('2d')!;
+  const poly = (r: P2[], close = true) => { g.beginPath(); r.forEach((p, i) => (i ? g.lineTo(mx(p[0]), mz(p[1])) : g.moveTo(mx(p[0]), mz(p[1])))); if (close) g.closePath(); };
+  g.fillStyle = '#23272f'; g.fillRect(0, 0, base.width, base.height);
+  g.fillStyle = '#24402f'; for (const r of map.green) { poly(r); g.fill(); }
+  g.fillStyle = '#1b4a78'; for (const r of map.water) { poly(r); g.fill(); }
+  g.fillStyle = '#3a404c'; for (const b of map.buildings) { poly(b.p); g.fill(); }
+  g.fillStyle = '#c9893a'; for (const l of Object.values(map.landmarks)) { poly(l.p); g.fill(); }
+  g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#aab2c0';
+  for (const r of map.roads) { poly(r.p, false); g.lineWidth = Math.max(1.5, r.w * S * 0.7); g.stroke(); }
+}
+const mini = $('map') as HTMLCanvasElement, mg = mini.getContext('2d')!;
+function drawMap() {
+  const big = mini.classList.contains('big'), w = (mini.width = big ? 1000 : 230), h = (mini.height = big ? 620 : 230), m = me(), k = big ? 0.5 : 1.25;
+  mg.fillStyle = '#23272f'; mg.fillRect(0, 0, w, h);
+  mg.translate(w / 2, h / 2);
+  if (!big) mg.rotate(yaw);
+  mg.scale(k, k);
+  if (big) mg.translate(-base.width / 2, -base.height / 2); else mg.translate(-mx(m.x), -mz(m.z));
+  mg.drawImage(base, 0, 0);
+  mg.strokeStyle = '#ffc21a'; mg.lineWidth = 4 / k; mg.lineJoin = 'round'; mg.beginPath(); mg.moveTo(mx(m.x), mz(m.z));
+  let n = graph.nearest(m.x, m.z, usable), prev = -1;
+  for (let i = 0; n >= 0 && i < 900; i++) {
+    const q = graph.nodes[n], jump = prev >= 0 && graph.nodes[prev].e.some((e) => e.to === n && e.tunnel);
+    if (jump) mg.moveTo(mx(q.x), mz(q.z)); else mg.lineTo(mx(q.x), mz(q.z));
+    prev = n; n = graph.next(n, mission.dist);
+  }
+  mg.stroke();
+  const dot = (x: number, z: number, r: number, c: string) => { mg.fillStyle = c; mg.beginPath(); mg.arc(mx(x), mz(z), r / k, 0, 7); mg.fill(); };
+  for (const p of PORTALS) dot(p.from[0], p.from[1], 5, '#5ad0ff');
+  for (const c of cars) if (c.driver === 'cop') dot(c.x, c.z, 5, Math.sin(time.value * 12) > 0 ? '#ff3040' : '#4070ff'); else if (c.kind === 'ebike' && c.driver === 'none') dot(c.x, c.z, 4, '#7dff8a');
+  const t = graph.nodes[mission.node];
+  dot(t.x, t.z, 7, '#ffc21a');
+  mg.translate(mx(m.x), mz(m.z)); mg.rotate(-m.h + Math.PI); mg.scale(1 / k, 1 / k);
+  mg.fillStyle = '#fff'; mg.beginPath(); mg.moveTo(0, -9); mg.lineTo(6, 7); mg.lineTo(0, 3); mg.lineTo(-6, 7); mg.fill();
+}
+let hudTimer = 0;
+function updateHud(dt: number) {
+  if ((hudTimer -= dt) > 0) return;
+  hudTimer = 0.05;
+  drawMap();
+  const c = player.car, i = graph.nearest(me().x, me().z, usable), d = mission.dist[i];
+  $('stars').textContent = '★'.repeat(wanted) + '☆'.repeat(5 - wanted);
+  $('stars').classList.toggle('hot', wanted > 0);
+  $('money').textContent = `¥${money}`;
+  $('speed').textContent = c ? `${Math.round(Math.abs(c.v) * 3.6)} km/h` : '';
+  $('street').textContent = graph.nodes[i].e.find((e) => e.name)?.name ?? '';
+  $('task').textContent = mission.stage === 'pickup' ? `取餐：${mission.food}（${mission.street}，${Math.round(d)} 米）`
+    : `送餐：${mission.street}，${Math.round(d)} 米，剩 ${Math.ceil(mission.left)} 秒`;
+  $('task').classList.toggle('late', mission.stage === 'drop' && mission.left < 15);
+  const near = !c && cars.some((q) => distMe(q) < 4.2);
+  $('msg').classList.toggle('on', time.value < msgUntil || near);
+  if (near && time.value >= msgUntil) $('msg').textContent = '按 E 上车';
+}
+
+// ---- main loop
+const shot = params.get('cam')?.split(',').map(Number); // ?cam=x,y,z,tx,ty,tz for fixed views
+function step(dt: number) {
+  time.value += dt;
+  if (playing) { updatePlayer(dt); updatePortals(); updateMission(dt); updatePolice(dt); }
+  else player.m.move(0, dt), player.m.group.position.set(player.x, 0, player.z), player.m.group.rotation.set(0, player.h, 0);
+  for (const c of cars) if (c.driver === 'ai') driveAI(c, dt); else if (c.driver === 'none') moveCar(c, 0, 0, true, dt);
+  collideCars();
+  for (const p of peds) updatePed(p, dt);
+  for (const c of cars) {
+    c.group.position.set(c.x, 0, c.z);
+    // weight transfer, wheel spin and steering
+    const acc = clamp((c.v - c.pv) / dt, -14, 10), yawRate = wrap(c.h - c.ph) / dt, k = Math.min(1, dt * 7), bike = c.kind === 'ebike';
+    c.pv = c.v; c.ph = c.h;
+    c.steer += (clamp(Math.abs(c.v) > 1 ? (yawRate * 2.8) / c.v : 0, -0.5, 0.5) - c.steer) * k;
+    c.spin += (c.v * dt) / 0.335;
+    const roll = clamp(yawRate * c.v * (bike ? -0.075 : 0.0055), -0.5, 0.5);
+    c.group.rotation.set(c.group.rotation.x + ((bike ? 0 : -acc * 0.0028) - c.group.rotation.x) * k, c.h, c.group.rotation.z + (roll - c.group.rotation.z) * k);
+    c.wheels.forEach((w, i) => { w.rotation.y = i < 2 ? c.steer : 0; w.children[0].rotation.x = c.spin; });
+    c.siren.forEach((m, i) => (m.material as THREE.MeshBasicMaterial).color.setHex(i ? 0x1040ff : 0xff1020).multiplyScalar(wanted && Math.sin(time.value * 14 + i * Math.PI) > 0 ? 5 : 0.3));
+  }
+}
+let last = performance.now(), frames = 0, fpsAt = last;
+let slow = 0;
+function frame(now: number) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  step(dt);
+  if (shot) { camera.position.set(shot[0], shot[1], shot[2]); camera.lookAt(shot[3], shot[4], shot[5]); }
+  else updateCamera(dt);
+  updateLights(shot ? camera.position.x : me().x, shot ? camera.position.z : me().z);
+  street.update(shot ? camera.position.x : me().x, shot ? camera.position.z : me().z, dt);
+  river(dt);
+  updateHud(dt);
+  if (sound) {
+    const v = Math.abs(player.car?.v ?? 0), t = sound.engine.context.currentTime;
+    const electric = ['ev', 'm3', 'my'].includes(player.car?.kind ?? ''); // motor whine instead of gears
+    sound.engine.frequency.setTargetAtTime(player.car?.kind === 'ebike' ? 160 + v * 16 : electric ? 95 + v * 13 : 42 + (v % 13) * 7 + v * 1.5, t, 0.06);
+    sound.eg.gain.setTargetAtTime(player.car ? (player.car.kind === 'ebike' ? 0.015 : electric ? 0.012 + v * 0.0006 : 0.07) : 0, t, 0.1);
+    const cop = Math.min(...cars.filter((c) => c.driver === 'cop').map(distMe), 999);
+    sound.siren.frequency.setTargetAtTime(760 + Math.sin(time.value * 5) * 260, t, 0.03);
+    sound.sg.gain.setTargetAtTime(wanted ? 0.05 * clamp(1 - cop / 180, 0, 1) : 0, t, 0.1);
+  }
+  composer.render();
+  frames++;
+  if (now - fpsAt > 1000) {
+    const fps = (frames * 1000) / (now - fpsAt);
+    document.body.dataset.fps = String(Math.round(fps));
+    frames = 0; fpsAt = now;
+    // Sustained low frame rate in the focused window: trade sharpness for smoothness.
+    slow = playing && !shot && document.hasFocus() && now - last < 100 && fps < 42 ? slow + 1 : 0;
+    if (slow > 3 && renderer.getPixelRatio() > 0.8) { renderer.setPixelRatio(Math.max(0.8, renderer.getPixelRatio() - 0.25)); resize(); slow = 0; }
+  }
+  requestAnimationFrame(frame);
+}
+if (button) { button.disabled = false; button.textContent = '开始接单'; }
+if (params.has('play') || shot) { playing = !shot; $('intro').remove(); }
+if (shot) document.body.classList.add('shot');
+if (import.meta.env.DEV) {
+  Object.assign(window, { game: { player, cars, peds, officers, street, mission, graph, walls, keys, step, toggleCar, crime, renderer, camera, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
+    get state() { return { x: me().x, z: me().z, h: me().h, v: player.car?.v ?? 0, wanted, money, portalArmed, cops: cars.filter((c) => c.driver === 'cop').length }; } } });
+}
+requestAnimationFrame(frame);

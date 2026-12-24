@@ -1,0 +1,27 @@
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; background: #0a0d18; color: #fff; font: 16px/1.5 "PingFang SC", "Microsoft YaHei", sans-serif; }
+canvas { display: block; }
+body > div, #map { position: fixed; text-shadow: 0 1px 4px #000; }
+#top { top: 20px; right: 28px; text-align: right; pointer-events: none; }
+#stars { font-size: 26px; letter-spacing: 3px; color: #ffffff66; }
+#stars.hot { color: #ffd23a; }
+#money { font-size: 28px; font-weight: 700; color: #8fe39a; }
+#task { top: 24px; left: 28px; font-size: 18px; font-weight: 600; pointer-events: none; }
+#task.late { color: #ff6a5a; }
+#map { left: 28px; bottom: 44px; width: 230px; height: 230px; border-radius: 8px; border: 2px solid #000a; }
+#map.big { left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%); width: min(90vw, 1000px); height: auto; z-index: 2; }
+#street { left: 28px; bottom: 14px; pointer-events: none; }
+#speed { right: 28px; bottom: 40px; font-size: 30px; font-weight: 700; pointer-events: none; }
+#credit { right: 28px; bottom: 12px; font-size: 11px; opacity: .65; }
+#msg { left: 50%; bottom: 16%; transform: translateX(-50%); padding: 6px 16px; border-radius: 6px; background: #000a; opacity: 0; transition: opacity .25s; pointer-events: none; }
+#msg.on { opacity: 1; }
+#fade { inset: 0; display: grid; place-items: center; font-size: 44px; font-weight: 700; background: #000; opacity: 0; transition: opacity .6s; pointer-events: none; z-index: 3; }
+#fade.on { opacity: 1; transition: none; }
+#intro { inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; padding-left: 9vw; background: linear-gradient(90deg, #060812e6 25%, #06081200 75%); }
+#intro h1 { margin: 0; font-size: 72px; line-height: 1.1; }
+#intro ul { list-style: none; margin: 12px 0 28px; padding: 0; }
+#intro b { display: inline-block; min-width: 92px; color: #ffc21a; }
+#start { align-self: flex-start; padding: 12px 34px; border: 0; border-radius: 6px; background: #ffc21a; color: #16120a; font: inherit; font-size: 20px; font-weight: 700; cursor: pointer; }
+#start:hover { background: #ffd35a; }
+body.shot > div:not(#credit), body.shot #map { display: none; }
+#start:disabled { background: #7a6a3a; cursor: wait; }

@@ -1,0 +1,33 @@
+{
+  "name": "modu-night-ride",
+  "version": "0.1.0",
+  "description": "魔都夜行：以上海外滩和陆家嘴为舞台的 3D 开放世界网页游戏原型",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "map": "node scripts/build-map.mjs"
+  },
+  "keywords": [
+    "threejs",
+    "typescript",
+    "open-world",
+    "shanghai",
+    "game"
+  ],
+  "author": "dingxiaopi",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  },
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dingxiaopi/modu-night-ride.git"
+  }
+}

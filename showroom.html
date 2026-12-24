@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>showroom</title><style>body{margin:0;background:#111}</style>
+<script type="module">
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { buildCar, setCarEnvironment } from '/src/cars.ts';
+const q = new URLSearchParams(location.search), r = new THREE.WebGLRenderer({ antialias: true });
+r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
+const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, .1, 300);
+const h = await new HDRLoader().loadAsync('/tex/shanghai_bund.hdr'); h.mapping = THREE.EquirectangularReflectionMapping;
+const e = new THREE.PMREMGenerator(r).fromEquirectangular(h).texture; setCarEnvironment(e); s.environment = e; s.background = h; s.backgroundBlurriness = .3;
+s.add(new THREE.HemisphereLight(0xaabbff, 0x554433, 1.5));
+const f = new THREE.Mesh(new THREE.CircleGeometry(40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x222226, roughness: .5 })); s.add(f);
+['m3', 'my', 'm3', 'my'].forEach((k, i) => { const m = buildCar(k, [0x8c0c18, 0xf0f1f2, 0x4c5158, 0x12336e][i]).group; if (i > 1) m.rotation.y = Math.PI; m.position.x = (i - 1.5) * 2.9; s.add(m); });
+if (q.has('bike')) { const { bike } = await import('/src/street.ts'); s.children.filter(o => o.isGroup).forEach(o => o.visible = false); [0xffc400, 0x1890e8, 0x20c060].forEach((k, i) => { const m = new THREE.InstancedMesh(bike(i < 2), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45 }), 1); m.setMatrixAt(0, new THREE.Matrix4().makeTranslation(i * .8, 0, 0)); m.setColorAt(0, new THREE.Color(k)); s.add(m); }); }
+c.position.set(...(q.get('p') ?? '6,3,13').split(',').map(Number)); c.lookAt(...(q.get('t') ?? '0,.6,0').split(',').map(Number));
+let n = 0; r.setAnimationLoop(() => { r.render(s, c); if (++n === 5) document.body.dataset.ready = 1; });
+</script>
