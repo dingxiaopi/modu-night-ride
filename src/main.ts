@@ -459,6 +459,21 @@ function updateGreeters(dt: number) {
     q.m.group.position.set(q.x, 0, q.z); q.m.group.rotation.set(0, q.h, 0);
   }
 }
+/** Cooks and customers for the night-market stalls nearest the player. */
+const crew = Array.from({ length: 10 }, () => { const m = makePerson('civilian'); scene.add(m.group); reflectWithin(m.group, 32); m.group.visible = false; return m; });
+function updateStalls(dt: number, eye: { x: number; z: number }) {
+  const near = street.stalls.map((s, i) => ({ s, i, d: Math.hypot(s.x - eye.x, s.z - eye.z) })).filter((q) => q.d < 75).sort((a, b) => a.d - b.d).slice(0, 5);
+  crew.forEach((m, k) => {
+    const q = near[k >> 1], cook = k % 2 === 0;
+    m.group.visible = !!q && (cook || q.i % 3 > 0);
+    if (!m.group.visible) return;
+    const { s, i } = q, x = cook ? -0.45 : i % 2 ? 0.35 : -0.5, z = cook ? -0.42 : 1.15, S = Math.sin(s.r), K = Math.cos(s.r);
+    m.group.position.set(s.x + x * K + z * S, 0, s.z - x * S + z * K);
+    m.group.rotation.set(0, s.r + (cook ? 0 : Math.PI) + Math.sin(time.value * 0.21 + i) * 0.15, 0);
+    m.move(0, dt);
+    if (cook && q.d < 45) m.hold(-0.12 + Math.sin(time.value * 5 + i) * 0.09, 1.08, 0.44 + Math.cos(time.value * 5 + i) * 0.06); // stirring the wok
+  });
+}
 const streetAt = (i: number) => graph.nodes[i].e.find((e) => e.name && !e.tunnel)?.name ?? '小路';
 /** Nodes within lo..hi metres of driving, given a distance field. */
 const within = (reach: Float64Array, lo: number, hi: number) => graph.nodes.map((_, k) => k).filter((k) => wide(graph.nodes[k], k) && reach[k] > lo && reach[k] < hi);
@@ -1091,6 +1106,7 @@ function tick(dt: number, view = shot) {
   else updateCamera(dt);
   const eye = view || photo ? camera.position : me();
   street.update(eye.x, eye.z, dt);
+  updateStalls(dt, eye);
   river(dt);
   updateHud(dt);
   updateShow(dt);

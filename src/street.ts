@@ -1,4 +1,5 @@
 // Everything at street level: plane trees, lamps, signals, crossings, shelters, bikes, bridges.
+import { buildStalls, type Stall } from './stalls';
 import { WAIBAIDU } from './waibaidu';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -19,7 +20,7 @@ export interface Crossing { x: number; z: number; ux: number; uz: number; half: 
 export const walkLeft = (c: Crossing) => { const u = (time.value / CYCLE + c.phase) % 1; return u < 0.47 ? 0 : (1 - u) * CYCLE; };
 
 export interface Street {
-  lamps: P2[]; busStops: P2[]; lots: { x: number; z: number }[]; trunks: P2[]; signals: Signal[]; crossings: Crossing[];
+  lamps: P2[]; busStops: P2[]; stalls: Stall[]; lots: { x: number; z: number }[]; trunks: P2[]; signals: Signal[]; crossings: Crossing[];
   /** Spots along the balustrade where people stop to look at the river; `h` faces the water. */
   views: { x: number; z: number; h: number }[]; zebra: THREE.BufferGeometry; stops: THREE.BufferGeometry;
   /** Per-frame detail switching and toppling props. */
@@ -332,6 +333,23 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     }
   }
   for (const p of poles) post(p.x, p.z);
+  // ---- night-market stalls along some of the old streets, set back so people can still walk by on the kerb side
+  const stalls: Stall[] = [];
+  for (const r of map.roads) {
+    if (r.k === 'service' || r.b || r.w > 16 || r.p[0][0] > -1105) continue;
+    for (const side of [1, -1]) for (let i = 1; i < r.p.length; i++) {
+      const [a, b] = [r.p[i - 1], r.p[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6, u: P2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], o: P2 = [-u[1] * side, u[0] * side];
+      for (let t = 5; t < l - 5; t += 7.5) {
+        const P = (s: number, d: number): P2 => [a[0] + u[0] * (t + s * side) + o[0] * (r.w / 2 + d), a[1] + u[1] * (t + s * side) + o[1] * (r.w / 2 + d)], c = P(0, 4.6);
+        if (rnd(Math.floor(c[0] / 90) * 7.7 + Math.floor(c[1] / 90) * 3.1) < 0.72 || stalls.some((q) => Math.hypot(q.x - c[0], q.z - c[1]) < 7.2) || stalls.filter((q) => Math.hypot(q.x - c[0], q.z - c[1]) < 80).length > 5) continue;
+        if (![[-1.4, 5.6], [0, 5.6], [1.4, 5.6], [-1.4, 3.8], [1.4, 3.8], [4.2, 5], [4.2, 4]].every(([s, d]) => free(...P(s, d), 0.45)) || nearSignal(...c)) continue;
+        stalls.push({ x: c[0], z: c[1], r: Math.atan2(-o[0], -o[1]) });
+        const w = [P(-1.3, 3.9), P(1.3, 3.9), P(1.3, 5.4), P(-1.3, 5.4)];
+        w.forEach((q, k) => walls.add(q, w[(k + 1) % 4], true));
+      }
+    }
+  }
+  for (const s of stalls) lamps.push([s.x, s.z]);
 
   // ---- riverside promenade: lamps, benches, flower beds, and places to stand
   const UPLIT = new THREE.Color(3.4, 2.5, 1.5); // spotlights in the planters
@@ -467,6 +485,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   place(bikes, bike(true), bikePaint, { far: bike(false), d0: 30, d1: 190, loose: true });
   place(bins, bin(), parts, { d1: 150, dry: true, loose: true });
   place(bollards, bollard(), parts, { d1: 150, dry: true, loose: true });
+  buildStalls(stalls, place);
   place(poles, signalPole(), metal, { d1: 420 });
   place(shelters, shelter(), parts, { d1: 300 });
   const ads = canvas(1024, 768, (g) => {
@@ -517,6 +536,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   buildBridges(map.elevated.filter((w) => !beside(w)), scene, (x, z) => !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.6), place);
 
   return {
+    stalls,
     busStops: shelters.map((q): P2 => [q.x, q.z]),
     lamps, lots, trunks: trees.map((t): P2 => [t.x, t.z]), signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),
     update(x, z, dt) {
