@@ -10,6 +10,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
 import { signalState, walkLeft, type Crossing } from './street';
 import { goodwill, isSoupy, KINDS, PARTS, partsFrom, pickFood, review, terms, type Offer, type OrderKind, type Part } from './orders';
+import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
 import { loadPeople, makeCar, makePerson, SPECS, type CarKind } from './models';
 import './style.css';
@@ -30,7 +31,7 @@ const [map, sky] = await Promise.all([
 
 // ---- renderer
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.1 : 1.5));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 document.body.prepend(renderer.domElement);
@@ -227,42 +228,50 @@ for (let i = 0; i < PEDS; i++) {
 // ---- input
 const keys = new Set<string>();
 let yaw = -Math.PI / 2, pitch = 0.2, lastLook = -9;
-addEventListener('keydown', (e) => {
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (e.repeat || !playing) return;
+function press(code: string) {
+  if (!playing) return;
   audio();
-  if (e.code === 'KeyU' && !photo) { toggleShop(); return; }
-  if (shopOpen) { if (e.code === 'Escape') toggleShop(false); return; }
-  if (e.code === 'KeyP') { togglePhoto(); return; }
+  if (code === 'KeyU' && !photo) { toggleShop(); return; }
+  if (shopOpen) { if (code === 'Escape') toggleShop(false); return; }
+  if (code === 'KeyP') { togglePhoto(); return; }
   if (photo) { // the camera has the keys now
-    keys.add(e.code);
-    if (e.code === 'Enter') photo.snap = true;
-    if (e.code === 'Escape') togglePhoto();
-    if (e.code !== 'KeyL' && e.code !== 'KeyN') return;
+    keys.add(code);
+    if (code === 'Enter') photo.snap = true;
+    if (code === 'Escape') togglePhoto();
+    if (code !== 'KeyL' && code !== 'KeyN') return;
   }
-  keys.add(e.code);
-  if (/^Digit[123]$/.test(e.code)) take(+e.code[5] - 1);
-  if (e.code === 'KeyE' || e.code === 'KeyF') toggleCar();
-  if (e.code === 'KeyH') horn();
-  if (e.code === 'KeyL') { // watch the light show whenever you like
+  keys.add(code);
+  if (/^Digit[123]$/.test(code)) take(+code[5] - 1);
+  if (code === 'KeyE' || code === 'KeyF') toggleCar();
+  if (code === 'KeyH') horn();
+  if (code === 'KeyL') { // watch the light show whenever you like
     const on = showing();
     showUntil = on ? -1 : time.value + 180; showSkip = on ? slotNow() : -1;
     if (on) say('灯光秀已关闭', 1.5);
   }
-  if (e.code === 'KeyN' && sound) say(sound.mute() ? '已静音' : '声音已打开', 1.5);
-  if (e.code === 'KeyM') $('map').classList.toggle('big');
+  if (code === 'KeyN' && sound) say(sound.mute() ? '已静音' : '声音已打开', 1.5);
+  if (code === 'KeyM') $('map').classList.toggle('big');
+}
+addEventListener('keydown', (e) => {
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (!e.repeat) press(e.code);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 addEventListener('mousemove', (e) => {
-  if (!playing || (document.pointerLockElement !== renderer.domElement && !e.buttons)) return;
+  if (!playing || isTouch || (document.pointerLockElement !== renderer.domElement && !e.buttons)) return;
   if (photo) { photo.yaw -= e.movementX * 0.0018; photo.pitch = clamp(photo.pitch - e.movementY * 0.0018, -1.5, 1.5); return; }
   yaw -= e.movementX * 0.0026;
   pitch = clamp(pitch + e.movementY * 0.002, -0.35, 1.2);
   lastLook = time.value;
 });
-renderer.domElement.addEventListener('click', () => { if (playing) void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {}); });
-$('start').addEventListener('click', () => { playing = true; $('intro').remove(); audio(); say('去黄色光柱处取餐，按 1 2 3 可以换单。附近有一辆电瓶车，按 E 骑上', 6); });
+renderer.domElement.addEventListener('click', () => { if (playing && !isTouch) void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {}); });
+let stick: Stick = { f: 0, s: 0 };
+function begin() {
+  if (isTouch) stick = touchControls({ press, release: (c) => keys.delete(c), look(dx, dy) { yaw -= dx * 0.006; pitch = clamp(pitch + dy * 0.004, -0.35, 1.2); lastLook = time.value; } });
+}
+$('offers').addEventListener('click', (e) => { const li = (e.target as Element).closest('li'); if (li) take([...li.parentElement!.children].indexOf(li)); });
+$('start').addEventListener('click', () => { playing = true; begin(); $('intro').remove(); audio(); say(isTouch ? '去黄色光柱处取餐，点左上角可以换单。附近有一辆电瓶车，点“上下车”骑上' : '去黄色光柱处取餐，按 1 2 3 可以换单。附近有一辆电瓶车，按 E 骑上', 6); });
 const down = (...c: string[]) => c.some((k) => keys.has(k));
 
 // ---- photo mode: the job and the police wait while a free camera flies about
@@ -815,7 +824,7 @@ function updatePortals() {
 }
 
 function updatePlayer(dt: number) {
-  const f = +down('KeyW', 'ArrowUp') - +down('KeyS', 'ArrowDown'), s = +down('KeyD', 'ArrowRight') - +down('KeyA', 'ArrowLeft');
+  const f = clamp(+down('KeyW', 'ArrowUp') - +down('KeyS', 'ArrowDown') + stick.f, -1, 1), s = clamp(+down('KeyD', 'ArrowRight') - +down('KeyA', 'ArrowLeft') + stick.s, -1, 1);
   const g = player.m.group, c = player.car;
   if (c) {
     moveCar(c, f, s, down('Space'), dt);
@@ -827,7 +836,7 @@ function updatePlayer(dt: number) {
     return;
   }
   g.visible = true;
-  const moving = f || s, sp = moving ? (down('ShiftLeft', 'ShiftRight') ? 6.2 : 1.9) : 0;
+  const moving = f || s, sp = moving ? (down('ShiftLeft', 'ShiftRight') || Math.hypot(stick.f, stick.s) > 0.75 ? 6.2 : 1.9) : 0;
   walking = sp;
   if (moving) {
     // yaw points from the player to the camera; forward is the opposite way
@@ -933,7 +942,7 @@ function updateHud(dt: number) {
   $('task').classList.toggle('late', mission.stage === 'drop' && mission.left < 15);
   const near = !c && cars.some((q) => distMe(q) < 4.2);
   $('msg').classList.toggle('on', time.value < msgUntil || near);
-  if (near && time.value >= msgUntil) $('msg').textContent = '按 E 上车';
+  if (near && time.value >= msgUntil) $('msg').textContent = isTouch ? '点“上下车”骑上' : '按 E 上车';
 }
 
 // ---- main loop
@@ -1023,7 +1032,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 if (button) { button.disabled = false; button.textContent = '开始接单'; }
-if (params.has('play') || shot) { playing = !shot; $('intro').remove(); }
+if (params.has('play') || shot) { playing = !shot; $('intro').remove(); if (playing) begin(); }
 if (shot) beacon.visible = false;
 if (shot) document.body.classList.add('shot');
 if (import.meta.env.DEV) {
