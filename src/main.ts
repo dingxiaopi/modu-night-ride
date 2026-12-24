@@ -174,9 +174,28 @@ const wet = (x: number, z: number) => map.water.some((r) => {
 const onRoad = (x: number, z: number) => map.roads.some((r) => r.w >= 7 && r.p.some((b, i) => i > 0 && segDist(x, z, r.p[i - 1], b) < r.w / 2));
 const waysAt = new Map<string, typeof pedWays>();
 for (const w of pedWays) for (const q of w.p) { const k = String(q), l = waysAt.get(k); if (l) l.push(w); else waysAt.set(k, [w]); }
+/** On dual carriageways the pavement line of one half can land in the lanes of the other. Such stretches are not for walking. */
+const laneCache = new Map<P2[], Map<number, boolean>>();
+function inLanes(way: P2[], k: number, side: number) {
+  let m = laneCache.get(way);
+  if (!m) laneCache.set(way, (m = new Map()));
+  const key = k * 2 + (side > 0 ? 1 : 0), hit = m.get(key);
+  if (hit !== undefined) return hit;
+  const [a, b] = [way[k], way[k + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
+  const bad = [0.25, 0.5, 0.75].some((t) => {
+    const x = a[0] + ux * l * t - uz * side, z = a[1] + uz * l * t + ux * side;
+    return map.roads.some((q) => q.w >= 7 && q.p.some((d, i) => {
+      if (!i) return false;
+      const c = q.p[i - 1], n = Math.hypot(d[0] - c[0], d[1] - c[1]) || 1;
+      return Math.abs(((d[0] - c[0]) * ux + (d[1] - c[1]) * uz) / n) > 0.75 && segDist(x, z, c, d) < q.w / 2 - 0.2;
+    }));
+  });
+  m.set(key, bad);
+  return bad;
+}
 /** Next vertex; at the end of a way carry on along the street that continues it. Null at a dead end. */
 function onward(r: Route): Route | null {
-  if (r.way[r.i + r.dir]) return { ...r, i: r.i + r.dir };
+  if (r.way[r.i + r.dir]) return inLanes(r.way, Math.min(r.i, r.i + r.dir), r.side) ? null : { ...r, i: r.i + r.dir };
   const e = r.way[r.i], a = r.way[r.i - r.dir], l = Math.hypot(e[0] - a[0], e[1] - a[1]) || 1;
   let best: Route | null = null, most = 0.5;
   for (const w of waysAt.get(String(e)) ?? []) {
@@ -186,7 +205,7 @@ function onward(r: Route): Route | null {
       const b = w.p[k + dir];
       if (!b) continue;
       const dot = ((b[0] - e[0]) * (e[0] - a[0]) + (b[1] - e[1]) * (e[1] - a[1])) / (l * (Math.hypot(b[0] - e[0], b[1] - e[1]) || 1));
-      if (dot > most) { most = dot; best = { way: w.p, i: k + dir, dir, side: Math.sign(r.side * r.dir) * dir * w.o }; }
+      if (dot > most && !inLanes(w.p, Math.min(k, k + dir), Math.sign(r.side * r.dir) * dir * w.o)) { most = dot; best = { way: w.p, i: k + dir, dir, side: Math.sign(r.side * r.dir) * dir * w.o }; }
     }
   }
   return best;
@@ -229,7 +248,7 @@ function placePed(p: Ped, min: number, max: number) {
     const w = pedWays[Math.floor(Math.random() * pedWays.length)], i = Math.floor(Math.random() * (w.p.length - 1));
     const [a, b] = [w.p[i], w.p[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = Math.random(), side = Math.random() < 0.5 ? w.o : -w.o;
     const x = a[0] + (b[0] - a[0]) * t - ((b[1] - a[1]) / l) * side, z = a[1] + (b[1] - a[1]) * t + ((b[0] - a[0]) / l) * side, d = Math.hypot(x - me().x, z - me().z);
-    if (d < min || d > max || wet(x, z) || onRoad(x, z)) continue;
+    if (d < min || d > max || wet(x, z) || onRoad(x, z) || inLanes(w.p, i, side)) continue;
     Object.assign(p, { x, z, way: w.p, i: i + 1, dir: 1, side, panic: 0, down: 0 });
     return;
   }
