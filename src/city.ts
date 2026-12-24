@@ -612,7 +612,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
         tAsphalt: { value: tex('asphalt_02_diff') }, tAsphaltN: { value: tex('asphalt_02_nor_gl', false) }, tPave: { value: tex('granite_tile_03_diff') }, tPaveN: { value: tex('granite_tile_03_nor_gl', false) }, tGrass: { value: tex('leafy_grass_diff') } },
       vertexShader: GLSL_VERT.replace('MIRROR', 'inverse(mat4(1.,0.,0.,0., 0.,0.,-1.,0., 0.,1.,0.,0., 0.,0.,0.,1.)) * w'),
       fragmentShader: `uniform sampler2D tDiffuse, tAsphalt, tAsphaltN, tPave, tPaveN, tGrass; uniform float time, rain; uniform vec3 fogColor; varying vec4 vM; varying vec3 vW; varying vec2 vU; ${GLSL_NOISE} ${LIGHT_PARS}
-        vec3 lit(vec3 albedo) { vec3 e = lampAt(vec3(vW.x, 0., vW.z), vec3(0., 1., 0.), .1) * 6.5; e /= 1. + .28 * max(e.r, max(e.g, e.b)); return min(albedo * (vec3(.46, .52, .7) + e), vec3(.85)); }
+        vec3 lit(vec3 albedo) { vec3 e = lampAt(vec3(vW.x, 0., vW.z), vec3(0., 1., 0.), .1) * 6.5; e /= 1. + .28 * max(e.r, max(e.g, e.b)); vec3 q = albedo * (vec3(.46, .52, .7) + e); float m = max(q.r, max(q.g, q.b)); return q * (m > .3 ? (.3 + .32 * (1. - exp(-(m - .3) / .32))) / m : 1.); } // white paint rolls off instead of burning out
         // Mirror image, roughened by the surface normal; standing water where the noise is high.
         // rings where drops land: one drop at a time in each cell of two overlapping grids
         vec2 rings(vec2 p){ vec2 s = vec2(0.);

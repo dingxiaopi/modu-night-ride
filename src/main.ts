@@ -91,7 +91,7 @@ const wide = (n: { e: { w: number; tunnel: boolean }[] }, i: number) => usable(n
 // ---- actors
 interface Car {
   kind: CarKind; x: number; z: number; h: number; v: number; hp: number; driver: 'none' | 'ai' | 'cop' | 'player';
-  group: THREE.Group; siren: THREE.Mesh[]; brake: THREE.Object3D | null; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number; dodge: number;
+  group: THREE.Group; siren: THREE.Mesh[]; brake: THREE.Object3D | null; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number; dodge: number; rest: number;
   mate: ReturnType<typeof makePerson> | null; // whoever rides this scooter in the traffic
 }
 /** Where a pedestrian is heading: vertex `i` of `way`, walked in direction `dir`, `side` metres off the line. */
@@ -100,7 +100,7 @@ interface Ped extends Route { jam: number; x: number; z: number; h: number; spee
 const cars: Car[] = [], peds: Ped[] = [];
 
 function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver'], livery = 0) {
-  const c: Car = { kind, x, z, h, v: 0, hp: 100, driver, from: -1, to: -1, stuck: 0, off: 0, dodge: 0, pv: 0, ph: h, steer: 0, spin: 0, mate: null, ...makeCar(kind, livery) };
+  const c: Car = { kind, x, z, h, v: 0, hp: 100, driver, from: -1, to: -1, stuck: 0, off: 0, dodge: 0, rest: 0, pv: 0, ph: h, steer: 0, spin: 0, mate: null, ...makeCar(kind, livery) };
   if (kind === 'ebike' && driver === 'ai') { c.mate = makePerson('rider', LIVERIES[livery % LIVERIES.length].box ?? 0xe9ebee); scene.add(c.mate.group); reflectWithin(c.mate.group, 32); c.mate.ride(0.2); }
   lampLit(c.group);
   scene.add(c.group); if (driver === 'ai') reflectWithin(c.group, kind === 'ebike' ? 45 : 90);
@@ -134,21 +134,27 @@ function nodeNear(min: number, max: number) {
   }
   return -1;
 }
+/** Extra room a bus needs over a pair of cars, centre to centre. */
+const long = (a: Car, b: Car) => Math.max(0, (SPECS[a.kind].len + SPECS[b.kind].len) / 2 - 5.2);
 function placeOnRoad(c: Car, i: number) {
   const n = graph.nodes[i], out = n.e.filter((e) => e.legal && !e.tunnel);
-  if (!out.length) return false;
+  if (!out.length || (c.kind === 'bus' && out.some((e) => e.w < 9))) return false;
   const e = out[Math.floor(Math.random() * out.length)], t = graph.nodes[e.to];
-  if (cars.some((o) => o !== c && Math.hypot(o.x - n.x, o.z - n.z) < 9)) return false;
+  if (cars.some((o) => o !== c && Math.hypot(o.x - n.x, o.z - n.z) < 9 + long(c, o))) return false;
   Object.assign(c, { x: n.x, z: n.z, h: Math.atan2(t.x - n.x, t.z - n.z), v: 6, from: i, to: e.to, stuck: 0, dodge: 0, off: laneOffset(e.w, c.kind) });
   return true;
 }
 /** Cars take the middle of their half of the road, scooters hug the kerb. */
 const laneOffset = (w: number, kind: CarKind) => (kind === 'ebike' ? Math.max(1, w / 2 - 0.75) : w < 6 ? 0.8 : w / 4);
 
-const TRAFFIC = 42, SCOOTERS = 12, PEDS = 46;
+const TRAFFIC = 38, SCOOTERS = 12, BUSES = 5, PEDS = 46;
 for (let i = 0; i < TRAFFIC; i++) {
   const c = spawnCar((['taxi', 'taxi', 'sedan', 'sedan', 'suv', 'ev', 'mpv', 'suv', 'm3', 'my', 'my'] as const)[i % 11], 0, 0, 0, 'ai');
   for (let k = 0; k < 20; k++) { const n = nodeNear(15, 380); if (n >= 0 && placeOnRoad(c, n)) break; }
+}
+for (let i = 0; i < BUSES; i++) {
+  const c = spawnCar('bus', 0, 0, 0, 'ai');
+  for (let k = 0; k < 40; k++) { const n = nodeNear(40, 380); if (n >= 0 && placeOnRoad(c, n)) break; }
 }
 for (let i = 0; i < SCOOTERS; i++) {
   const c = spawnCar('ebike', 0, 0, 0, 'ai', i + 1);
@@ -381,14 +387,14 @@ function toggleCar() {
     if (Math.abs(c.v) > 8) return say('车速太快，先减速', 1.5);
     c.driver = 'none';
     player.car = null;
-    player.x = c.x + Math.cos(c.h) * 1.7;
-    player.z = c.z - Math.sin(c.h) * 1.7;
+    player.x = c.x + Math.cos(c.h) * (SPECS[c.kind].r + 0.7);
+    player.z = c.z - Math.sin(c.h) * (SPECS[c.kind].r + 0.7);
     player.h = c.h;
     walls.resolve(player, 0.35);
     street.posts(player, 0.25);
     return;
   }
-  const near = cars.filter((c) => Math.hypot(c.x - player.x, c.z - player.z) < 4.2).sort((a, b) => distMe(a) - distMe(b))[0];
+  const near = cars.filter((c) => Math.hypot(c.x - player.x, c.z - player.z) < 4.2 + (c.kind === 'bus' ? 2.5 : 0)).sort((a, b) => distMe(a) - distMe(b))[0];
   if (!near) return;
   if (near.driver === 'ai') crime(1, '当街抢车');
   if (near.driver === 'cop') crime(3, '抢夺警车');
@@ -602,7 +608,7 @@ function driveAI(c: Car, dt: number) {
   let along = (c.x - a.x) * ux + (c.z - a.z) * uz;
   for (let k = 0; along > len - 2 && k < 4; k++) {
     const all = b.e.filter((e) => e.legal && !e.tunnel && e.to !== c.from);
-    const opts = all.filter((e) => e.w >= 6);
+    const main = c.kind === 'bus' ? all.filter((e) => e.w >= 9) : [], opts = main.length ? main : all.filter((e) => e.w >= 6);
     const e = (opts.length ? opts : all)[Math.floor(Math.random() * (opts.length || all.length))];
     if (!e) { c.stuck = 99; return; }
     c.from = c.to; c.to = e.to; c.off = laneOffset(e.w, c.kind);
@@ -622,21 +628,30 @@ function driveAI(c: Car, dt: number) {
   }
   c.dodge += clamp(out - c.dodge, -3.2 * dt, 1.6 * dt);
   const lane = c.off + c.dodge, steer = steerTo(c, a.x + ux * t - uz * lane, a.z + uz * t + ux * lane);
-  let want = (c.kind === 'ebike' ? 7.2 : 13) * (1 - 0.6 * Math.abs(steer));
+  let want = (c.kind === 'ebike' ? 7.2 : c.kind === 'bus' ? 9.5 : 13) * (1 - 0.6 * Math.abs(steer));
   const fx = Math.sin(c.h), fz = Math.cos(c.h);
-  const block = (x: number, z: number, wide: number) => {
+  const nose = Math.max(0, SPECS[c.kind].len / 2 - 2.6);
+  const block = (x: number, z: number, wide: number, more = nose) => {
     const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz;
-    if (f > 0 && f < 6 + c.v * 1.1 && Math.abs(dx * fz - dz * fx) < wide) want = Math.min(want, Math.max(0, (f - 6.5) * 1.2));
+    if (f > 0 && f < 6 + more + c.v * 1.1 && Math.abs(dx * fz - dz * fx) < wide) want = Math.min(want, Math.max(0, (f - more - 6.5) * 1.2));
   };
-  for (const o of cars) if (o !== c) { const w = want; block(o.x, o.z, out < 0 && parked(o) ? 1.75 : 1.9); if (out < 0 && parked(o) && w > want) want = Math.max(want, Math.min(w, 2.6)); }
+  for (const o of cars) if (o !== c) { const w = want; block(o.x, o.z, (out < 0 && parked(o) ? 1.75 : 1.9) + (o.kind === 'bus' ? 0.25 : 0), long(c, o)); if (out < 0 && parked(o) && w > want) want = Math.max(want, Math.min(w, 2.6)); }
   for (const p of peds) if (!p.down) block(p.x, p.z, 1.5);
   if (!player.car) block(player.x, player.z, 1.6);
   for (const s of signals) { // hold at the stop line on red
     const dx = s.x - c.x, dz = s.z - c.z;
     if (Math.abs(dx) > 26 || Math.abs(dz) > 26 || s.ux * fx + s.uz * fz < 0.8) continue;
-    const f = dx * s.ux + dz * s.uz, state = signalState(s);
+    const f = dx * s.ux + dz * s.uz - nose, state = signalState(s);
     if (f < 1 || f > 7 + c.v * 1.2 || Math.abs(dx * s.uz - dz * s.ux) > s.half) continue;
     if (state === 2 || (state === 1 && f > 9)) want = Math.min(want, Math.max(0, (f - 3) * 1.1));
+  }
+  if (c.kind === 'bus') { // pull up at a shelter on the right for a few seconds
+    c.rest = Math.max(-25, c.rest - dt);
+    if (c.rest <= -25 && c.v > 2) for (const [x, z] of street.busStops) {
+      const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz, s = dz * fx - dx * fz;
+      if (f > 0 && f < 5 && s > 0 && s < 9) c.rest = 7;
+    }
+    if (c.rest > 0) { want = 0; c.stuck = 0; }
   }
   c.stuck = c.v < 0.6 ? c.stuck + dt * (distMe(c) > 60 ? 0.35 : 0.2) : 0;
   moveCar(c, clamp((want - c.v) * 0.5, 0, 1), steer, c.v > want + 1, dt);
@@ -670,12 +685,15 @@ function throwRider(c: Car) {
   const p = peds.filter((q) => !q.tourist && !q.down).reduce<Ped | null>((a, b) => (a && distMe(a) > distMe(b) ? a : b), null);
   if (p) { placePed(p, 0, 400); Object.assign(p, { x: c.x + Math.cos(c.h) * 1.3, z: c.z - Math.sin(c.h) * 1.3, h: c.h, down: 5, still: null, cross: null }); }
 }
+/** Where along a vehicle its collision circles sit. */
+const hubs = (c: Car) => { const l = SPECS[c.kind].len / 2 - 1; return c.kind === 'bus' ? [l, l / 2, 0, -l / 2, -l] : [l, -l]; };
 function collideCars() {
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
     const a = cars[i], b = cars[j];
-    if (Math.abs(a.x - b.x) > 6 || Math.abs(a.z - b.z) > 6) continue;
-    const la = SPECS[a.kind].len / 2 - 1, lb = SPECS[b.kind].len / 2 - 1, r = SPECS[a.kind].r + SPECS[b.kind].r - 0.1;
-    for (const p of [la, -la]) for (const q of [lb, -lb]) {
+    const near = 6 + long(a, b);
+    if (Math.abs(a.x - b.x) > near || Math.abs(a.z - b.z) > near) continue;
+    const r = SPECS[a.kind].r + SPECS[b.kind].r - 0.1;
+    for (const p of hubs(a)) for (const q of hubs(b)) {
       const dx = b.x + Math.sin(b.h) * q - a.x - Math.sin(a.h) * p, dz = b.z + Math.cos(b.h) * q - a.z - Math.cos(a.h) * p;
       const d = Math.hypot(dx, dz);
       if (d >= r || d < 1e-4) continue;
@@ -934,7 +952,7 @@ const look = new THREE.Vector3(player.x, 1.5, player.z);
 function updateCamera(dt: number) {
   const m = me(), c = player.car, v = Math.abs(c?.v ?? 0);
   look.lerp(new THREE.Vector3(m.x, c ? 1.5 : 1.55, m.z), look.distanceTo(new THREE.Vector3(m.x, 1.5, m.z)) > 30 ? 1 : 1 - Math.exp(-dt * 16));
-  let d = c ? (c.kind === 'ebike' ? 5 : 7.2) + v * 0.06 : 4.2;
+  let d = c ? (c.kind === 'ebike' ? 5 : c.kind === 'bus' ? 13 : 7.2) + v * 0.06 : 4.2;
   const flat = d * Math.cos(pitch), x = look.x + Math.sin(yaw) * flat, z = look.z + Math.cos(yaw) * flat;
   const full = d, free = walls.ray(look.x, look.z, x, z, true);
   if (free < 1 && look.y + Math.sin(pitch) * d < 12) d = Math.max(1.2, d * free - 0.4);
@@ -1009,7 +1027,7 @@ function updateHud(dt: number) {
   const menu = mission.stage === 'pickup' ? mission.offers.map((o, k) => `<li class="${k === mission.taken ? 'on' : ''}"><b>${k + 1}</b><em style="color:${KINDS[o.kind].color}">${KINDS[o.kind].label}</em>${o.food} → ${o.dropStreet}<span>${(o.length / 1000).toFixed(1)} 公里 · ${o.limit} 秒 · ¥${o.pay}</span></li>`).join('') : '';
   if (menu !== lastMenu) { lastMenu = menu; $('offers').innerHTML = menu; }
   $('task').classList.toggle('late', mission.stage === 'drop' && mission.left < 15);
-  const near = !c && cars.some((q) => distMe(q) < 4.2);
+  const near = !c && cars.some((q) => distMe(q) < (q.kind === 'bus' ? 6.7 : 4.2));
   $('msg').classList.toggle('on', time.value < msgUntil || near);
   if (near && time.value >= msgUntil) $('msg').textContent = isTouch ? '点“上下车”骑上' : '按 E 上车';
 }

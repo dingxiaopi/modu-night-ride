@@ -19,7 +19,7 @@ export interface Crossing { x: number; z: number; ux: number; uz: number; half: 
 export const walkLeft = (c: Crossing) => { const u = (time.value / CYCLE + c.phase) % 1; return u < 0.47 ? 0 : (1 - u) * CYCLE; };
 
 export interface Street {
-  lamps: P2[]; lots: { x: number; z: number }[]; trunks: P2[]; signals: Signal[]; crossings: Crossing[];
+  lamps: P2[]; busStops: P2[]; lots: { x: number; z: number }[]; trunks: P2[]; signals: Signal[]; crossings: Crossing[];
   /** Spots along the balustrade where people stop to look at the river; `h` faces the water. */
   views: { x: number; z: number; h: number }[]; zebra: THREE.BufferGeometry; stops: THREE.BufferGeometry;
   /** Per-frame detail switching and toppling props. */
@@ -517,6 +517,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   buildBridges(map.elevated.filter((w) => !beside(w)), scene, (x, z) => !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.6), place);
 
   return {
+    busStops: shelters.map((q): P2 => [q.x, q.z]),
     lamps, lots, trunks: trees.map((t): P2 => [t.x, t.z]), signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),
     update(x, z, dt) {
       for (const b of blocks) { const d = Math.hypot(b.x - x, b.z - z) - 60, near = d < b.d0 && d < b.d1; if (b.near) b.near.visible = near; if (b.far) b.far.visible = !near && d < b.d1; }

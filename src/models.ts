@@ -4,11 +4,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { buildBus } from './bus';
 import { brakeGlow, buildCar, platesFor, wheelGeometry } from './cars';
 import { GROUND_LAYER } from './city';
 import { lampLit } from './light';
 
-export type CarKind = 'sedan' | 'taxi' | 'suv' | 'police' | 'mpv' | 'ev' | 'm3' | 'my' | 'ebike';
+export type CarKind = 'sedan' | 'taxi' | 'suv' | 'police' | 'mpv' | 'ev' | 'm3' | 'my' | 'ebike' | 'bus';
 export const SPECS: Record<CarKind, { top: number; acc: number; turn: number; r: number; len: number; label: string }> = {
   sedan: { top: 44, acc: 11, turn: 2.1, r: 1.0, len: 4.9, label: '轿车' },
   taxi: { top: 40, acc: 10, turn: 2.2, r: 1.0, len: 4.75, label: '出租车' },
@@ -19,6 +20,7 @@ export const SPECS: Record<CarKind, { top: number; acc: number; turn: number; r:
   m3: { top: 50, acc: 18, turn: 2.3, r: 1.0, len: 4.8, label: '特斯拉 Model 3' },
   my: { top: 47, acc: 16, turn: 2.1, r: 1.05, len: 4.88, label: '特斯拉 Model Y' },
   ebike: { top: 23, acc: 9, turn: 2.9, r: 0.45, len: 1.8, label: '外卖电瓶车' },
+  bus: { top: 24, acc: 5, turn: 1.15, r: 1.25, len: 10.5, label: '公交车' },
 };
 const TESLA = [0xf0f1f2, 0xf0f1f2, 0x0b0c0f, 0x4c5158, 0x12336e, 0x8c0c18];
 const PAINTS = [0xe4e6e8, 0x101216, 0x6f767e, 0x6a0f1a, 0x14305c, 0xf2f1ec, 0x26332e, 0x8a7f70];
@@ -99,6 +101,7 @@ export function makeCar(kind: CarKind, livery = 0) {
   group.rotation.order = 'YXZ';
   let siren: THREE.Mesh[] = [], wheels: THREE.Object3D[] = [], brake: THREE.Object3D | null = null;
   if (kind === 'ebike') group.add(scooter(livery));
+  else if (kind === 'bus') { const b = buildBus(); group.add(b.group); wheels = b.wheels; brake = b.brake; }
   else {
     const PAINTS_ = kind === 'm3' || kind === 'my' ? TESLA : PAINTS;
     const car = buildCar(kind, kind === 'taxi' ? 0x0f9a94 : kind === 'police' ? 0xf0f0f0 : PAINTS_[Math.floor(Math.random() * PAINTS_.length)]);
@@ -106,7 +109,7 @@ export function makeCar(kind: CarKind, livery = 0) {
     wheels = car.wheels;
     group.add(platesFor(kind), (brake = brakeGlow(kind)));
   }
-  ground(group, shadowMat, kind === 'ebike' ? 0.75 : 2.5, L + 0.7, 0, -11);
+  ground(group, shadowMat, kind === 'ebike' ? 0.75 : kind === 'bus' ? 3.2 : 2.5, L + 0.7, 0, -11);
   if (kind === 'police') {
     const base = new THREE.Mesh(new RoundedBoxGeometry(1.16, 0.05, 0.28, 2, 0.02), new THREE.MeshStandardMaterial({ color: 0x111111 }));
     base.position.set(0, 1.49, -0.3);
