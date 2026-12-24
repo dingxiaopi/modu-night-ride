@@ -10,6 +10,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
 import { signalState, walkLeft, type Crossing } from './street';
 import { comment, goodwill, isSoupy, KINDS, PARTS, partsFrom, pickFood, review, terms, type Offer, type OrderKind, type Part } from './orders';
+import { dish } from './stalls';
 import { buildRain, rain } from './rain';
 import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
@@ -478,17 +479,23 @@ const streetAt = (i: number) => graph.nodes[i].e.find((e) => e.name && !e.tunnel
 /** Nodes within lo..hi metres of driving, given a distance field. */
 const within = (reach: Float64Array, lo: number, hi: number) => graph.nodes.map((_, k) => k).filter((k) => wide(graph.nodes[k], k) && reach[k] > lo && reach[k] < hi);
 const oneOf = (a: number[]) => a[Math.floor(Math.random() * a.length)];
+/** Junctions with a night-market stall close by, and the stalls there. */
+const market = new Map<number, number[]>();
+street.stalls.forEach((s, i) => { const n = graph.nearest(s.x, s.z, usable); if (n >= 0 && Math.hypot(graph.nodes[n].x - s.x, graph.nodes[n].z - s.z) < 30) market.set(n, [...(market.get(n) ?? []), i]); });
+const BROTH = ['砂锅馄饨', '桂花酒酿'];
 /** Three jobs to choose from. Distances are measured by road, so a trip never turns into an endless detour. */
 function makeOffers() {
   const near = within(graph.field(graph.nearest(me().x, me().z, usable), false), 70, 320), list: Offer[] = [];
   const kinds: OrderKind[] = ['plain', Math.random() < 0.5 ? 'rush' : 'soup', Math.random() < 0.4 ? 'far' : Math.random() < 0.5 ? 'soup' : 'rush'];
   for (const wish of kinds) {
-    const node = near.length ? oneOf(near) : nodeNear(40, 3000), reach = graph.field(node, true);
+    const booths = near.filter((n) => market.has(n));
+    const node = booths.length && Math.random() < 0.5 ? oneOf(booths) : near.length ? oneOf(near) : nodeNear(40, 3000), reach = graph.field(node, true);
     let kind = wish, fits = within(reach, KINDS[kind].lo, KINDS[kind].hi);
     if (!fits.length) { kind = 'plain'; fits = within(reach, 300, 2500); }
     if (node < 0 || !fits.length) continue;
     const drop = oneOf(fits);
-    list.push({ kind, food: pickFood(kind), node, street: streetAt(node), drop, dropStreet: streetAt(drop), length: reach[drop], ...terms(kind, reach[drop]) });
+    const sold = (market.get(node) ?? []).map(dish).filter((f) => BROTH.includes(f) === isSoupy(kind));
+    list.push({ kind, food: sold.length ? `夜市${sold[Math.floor(Math.random() * sold.length)]}` : pickFood(kind), node, street: streetAt(node), drop, dropStreet: streetAt(drop), length: reach[drop], ...terms(kind, reach[drop]) });
   }
   return list;
 }

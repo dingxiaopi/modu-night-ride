@@ -8,6 +8,8 @@ import { time } from './city';
 export interface Stall { x: number; z: number; r: number; k?: number }
 type Place = (items: Stall[], geo: THREE.BufferGeometry, mat: THREE.Material, o?: { d1?: number; dry?: boolean; ground?: number }) => void;
 const MENU: [string, string, string][] = [['炭烤生蚝', '#b3151b', '#fff1c8'], ['铁板鱿鱼', '#f2b41c', '#5a1206'], ['葱油拌面', '#0e5a3c', '#ffe9b0'], ['长沙臭豆腐', '#1a1a1e', '#ffb028'], ['砂锅馄饨', '#c8341a', '#ffffff'], ['现炒年糕', '#143c7a', '#ffe27a'], ['羊肉串', '#8a1010', '#ffd45a'], ['桂花酒酿', '#e9dcc0', '#8a2a12']];
+/** What stall number `k` sells. */
+export const dish = (k: number) => MENU[(k * 3) % MENU.length][0];
 const CLOTH = [[0xc02a22, 0xe8e0d0], [0x1f5fa8, 0xe8e0d0], [0x1f7a4c, 0xe8e0d0], [0xd08a18, 0xe8e0d0]];
 
 const paint = (g: THREE.BufferGeometry, c: number) => {
