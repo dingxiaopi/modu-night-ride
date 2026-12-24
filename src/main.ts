@@ -98,7 +98,7 @@ interface Car {
 }
 /** Where a pedestrian is heading: vertex `i` of `way`, walked in direction `dir`, `side` metres off the line. */
 interface Route { way: P2[]; i: number; dir: number; side: number }
-interface Ped extends Route { jam: number; x: number; z: number; h: number; speed: number; panic: number; down: number; cross: { c: Crossing; sign: number; l: number; go: boolean; wait: number; then: Route } | null; phase: number; tourist: boolean; still: number | null; m: ReturnType<typeof makePerson> }
+interface Ped extends Route { jam: number; x: number; z: number; h: number; speed: number; panic: number; down: number; cross: { c: Crossing; sign: number; l: number; go: boolean; wait: number; then: Route } | null; phase: number; tourist: boolean; still: number | null; phone?: THREE.Mesh; m: ReturnType<typeof makePerson> }
 const cars: Car[] = [], peds: Ped[] = [];
 
 function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver'], livery = 0) {
@@ -149,7 +149,7 @@ function placeOnRoad(c: Car, i: number) {
 /** Cars take the middle of their half of the road, scooters hug the kerb. */
 const laneOffset = (w: number, kind: CarKind) => (kind === 'ebike' ? Math.max(1, w / 2 - 0.75) : w < 6 ? 0.8 : w / 4);
 
-const TRAFFIC = 38, SCOOTERS = 12, BUSES = 5, PEDS = 46;
+const TRAFFIC = 38, SCOOTERS = 12, BUSES = 5, PEDS = 60;
 for (let i = 0; i < TRAFFIC; i++) {
   const c = spawnCar((['taxi', 'taxi', 'sedan', 'sedan', 'suv', 'ev', 'mpv', 'suv', 'm3', 'my', 'my'] as const)[i % 11], 0, 0, 0, 'ai');
   for (let k = 0; k < 20; k++) { const n = nodeNear(15, 380); if (n >= 0 && placeOnRoad(c, n)) break; }
@@ -254,7 +254,7 @@ function placePed(p: Ped, min: number, max: number) {
   }
 }
 for (let i = 0; i < PEDS; i++) {
-  const p: Ped = { tourist: i % 4 === 0, still: null, cross: null, jam: 0, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 1, dir: 1, speed: rnd(1.1, 1.7), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m: makePerson('civilian') };
+  const p: Ped = { tourist: i % 3 === 0, still: null, cross: null, jam: 0, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 1, dir: 1, speed: rnd(1.1, 1.7), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m: makePerson('civilian') };
   scene.add(p.m.group); reflectWithin(p.m.group, 32);
   peds.push(p);
   placePed(p, 5, 170);
@@ -756,6 +756,15 @@ function collideCars() {
   }
 }
 
+/** Sightseers photograph the skyline; the screen, facing them, shows it. */
+const phoneGeo = new THREE.BoxGeometry(0.155, 0.076, 0.008).translate(-0.05, 1.56, 0.4), phoneMat = [0, 1, 2, 3, 4, 5].map((i) => {
+  if (i !== 5) return new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.4 });
+  const c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = 128; c.height = 64;
+  g.fillStyle = '#141a38'; g.fillRect(0, 0, 128, 64); g.fillStyle = '#e8a83c'; for (let k = 0; k < 9; k++) g.fillRect(46 + k * 9, 40 - ((k * 37) % 17), 6, 30);
+  g.fillStyle = '#d050c0'; g.fillRect(27, 10, 3, 40); g.beginPath(); g.arc(28.5, 24, 5, 0, 7); g.arc(28.5, 42, 6, 0, 7); g.fill(); g.fillStyle = '#26305a'; g.fillRect(0, 50, 128, 14);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.7, 1.7, 1.7) });
+});
 function updatePed(p: Ped, dt: number) {
   if (p.down > 0) {
     p.down -= dt;
@@ -819,6 +828,9 @@ function updatePed(p: Ped, dt: number) {
   }
   if (distMe(p) < 70 || (p.phase = -p.phase) > 0) {
     p.m.move(sp, distMe(p) < 70 ? dt : dt * 2);
+    const snapping = p.still !== null && !p.panic && peds.indexOf(p) % 2 === 0 && rain.value < 0.2 && Math.sin(time.value * 0.17 + p.phase * 5) > -0.35;
+    if (snapping && distMe(p) < 60) { p.m.hold(-0.07, 1.52, 0.36); if (!p.phone) p.m.group.add((p.phone = new THREE.Mesh(phoneGeo, phoneMat))); }
+    if (p.phone) p.phone.visible = snapping && distMe(p) < 60;
     if (rain.value > 0.2 && !p.panic && peds.indexOf(p) % 5 < 3 && distMe(p) < 45) p.m.hold();
   }
   p.m.group.rotation.set(0, p.h, 0);
