@@ -1,4 +1,5 @@
 // Everything at street level: plane trees, lamps, signals, crossings, shelters, bikes, bridges.
+import { WAIBAIDU } from './waibaidu';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -470,7 +471,9 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     const m = new THREE.Mesh(geo(p, uv), new THREE.MeshBasicMaterial({ map: t, color: 0xb8b8b8 })); m.frustumCulled = false; scene.add(m);
     place(names.map((n) => ({ x: n.x, z: n.z, r: n.r })), mergeGeometries([...[-0.62, 0.62].map((x) => rod(V(x, 0, 0), V(x, 2.8, 0), 0.03))]), new THREE.MeshStandardMaterial({ color: 0x8c9298, roughness: 0.4, metalness: 0.6 }), { d1: 200 });
   }
-  buildBridges(map.elevated, scene, (x, z) => !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.6), place);
+  // the walkways of Waibaidu Bridge are part of its trusses (src/waibaidu.ts), not footbridges
+  const truss = map.roads.filter((r) => r.n === WAIBAIDU), beside = (w: Way) => truss.some((r) => w.p.every((p) => segDist(p[0], p[1], r.p[0], r.p[r.p.length - 1]) < 9));
+  buildBridges(map.elevated.filter((w) => !beside(w)), scene, (x, z) => !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.6), place);
 
   return {
     lamps, signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),

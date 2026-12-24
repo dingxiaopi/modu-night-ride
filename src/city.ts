@@ -6,6 +6,7 @@ import { CITY_GLOW, FACADE_COLOR, FACADE_PARS } from './facade.glsl';
 import { segDist, Walls, type CityMap, type P2, type Way } from './nav';
 import { buildPearl, FEET, globe, PEARL, rooftopNames } from './pearl';
 import { buildRiver } from './river';
+import { buildWaibaidu, WAIBAIDU, WALK } from './waibaidu';
 import { buildStreet, type Street } from './street';
 
 export const GROUND_LAYER = 1; // hidden from the mirror camera
@@ -610,9 +611,9 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   for (const l of Object.values(map.landmarks)) walls.addRing(l.p, onRoad);
   for (const [x, z] of FEET) walls.addRing(Array.from({ length: 10 }, (_, i): P2 => [x + Math.cos((i * Math.PI) / 5) * 6.4, z + Math.sin((i * Math.PI) / 5) * 6.4]), onRoad);
   const bridges = map.roads.filter((r) => r.b);
-  const crossing = near(map.roads, (w) => w.w / 2 + 1);
+  const crossing = near(map.roads, (w) => (w.n === WAIBAIDU ? WALK : w.w / 2 + 1));
   const quay = map.water.flatMap((r) => walls.addRing(r, crossing, true)), parapet: [P2, P2][] = [];
-  for (const w of bridges) for (const side of [-1, 1]) for (let i = 1; i < w.p.length; i++) {
+  for (const w of bridges) if (w.n === WAIBAIDU) buildWaibaidu(w, scene, walls); else for (const side of [-1, 1]) for (let i = 1; i < w.p.length; i++) {
     const [a, b] = [w.p[i - 1], w.p[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = (side * (w.w / 2 + 1)) / l;
     const p: P2 = [a[0] - (b[1] - a[1]) * o, a[1] + (b[0] - a[0]) * o], q: P2 = [b[0] - (b[1] - a[1]) * o, b[1] + (b[0] - a[0]) * o];
     walls.add(p, q, true);
