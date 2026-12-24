@@ -346,11 +346,10 @@ export function makePerson(role: 'player' | 'civilian' | 'officer', cast?: strin
       reach(...arms[1 - k], g.localToWorld(l.set(-l.x, l.y, l.z)), pole(-x));
     }
     if (bag?.visible) { // hangs from the fingers and swings with the stride
-      const s = bagArm ? 'R' : 'L', f = bone(`${s} Finger2`);
+      const s = bagArm ? 'R' : 'L', f = bone(`${s} Finger21`);
       f.updateWorldMatrix(true, false);
       g.worldToLocal(bag.position.setFromMatrixPosition(f.matrixWorld));
       bag.rotation.set(THREE.MathUtils.clamp(-bag.position.z * 0.5, -0.3, 0.3), 0, 0);
-      bag.position.x += bagArm ? -0.02 : 0.02;
     }
   };
   /** Riding pose: seated, with both hands placed on the grips. */

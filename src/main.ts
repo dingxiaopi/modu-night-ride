@@ -812,7 +812,7 @@ function step(dt: number) {
 let last = performance.now(), frames = 0, fpsAt = last;
 let slow = 0;
 function frame(now: number) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = clamp((now - last) / 1000, 0, 0.05); // the first timestamp can precede `last`
   last = now;
   step(dt);
   if (shot) { camera.position.set(shot[0], shot[1], shot[2]); camera.lookAt(shot[3], shot[4], shot[5]); }
