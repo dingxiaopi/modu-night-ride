@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { buildCar, wheelGeometry } from './cars';
+import { brakeGlow, buildCar, platesFor, wheelGeometry } from './cars';
 import { glowMaterial, GROUND_LAYER } from './city';
 
 export type CarKind = 'sedan' | 'taxi' | 'suv' | 'police' | 'mpv' | 'ev' | 'm3' | 'my' | 'ebike';
@@ -82,13 +82,14 @@ function scooter() {
 export function makeCar(kind: CarKind) {
   const group = new THREE.Group(), L = SPECS[kind].len;
   group.rotation.order = 'YXZ';
-  let siren: THREE.Mesh[] = [], wheels: THREE.Object3D[] = [];
+  let siren: THREE.Mesh[] = [], wheels: THREE.Object3D[] = [], brake: THREE.Object3D | null = null;
   if (kind === 'ebike') group.add(scooter());
   else {
     const PAINTS_ = kind === 'm3' || kind === 'my' ? TESLA : PAINTS;
     const car = buildCar(kind, kind === 'taxi' ? 0x0f9a94 : kind === 'police' ? 0xf0f0f0 : PAINTS_[Math.floor(Math.random() * PAINTS_.length)]);
     group.add(car.group);
     wheels = car.wheels;
+    group.add(platesFor(kind), (brake = brakeGlow(kind)));
   }
   ground(group, shadowMat, kind === 'ebike' ? 0.75 : 2.5, L + 0.7, 0, -11);
   ground(group, beamMat, kind === 'ebike' ? 5 : 9, 20, L / 2 + 8, -12);
@@ -103,7 +104,7 @@ export function makeCar(kind: CarKind) {
       return m;
     });
   }
-  return { group, siren, wheels };
+  return { group, siren, wheels, brake };
 }
 
 // ---- people

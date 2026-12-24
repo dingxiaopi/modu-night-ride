@@ -6,6 +6,7 @@ body > div, #map { position: fixed; text-shadow: 0 1px 4px #000; }
 #stars { font-size: 26px; letter-spacing: 3px; color: #ffffff66; }
 #stars.hot { color: #ffd23a; }
 #money { font-size: 28px; font-weight: 700; color: #8fe39a; }
+#done { font-size: 14px; opacity: .8; }
 #task { top: 24px; left: 28px; font-size: 18px; font-weight: 600; pointer-events: none; }
 #task.late { color: #ff6a5a; }
 #map { left: 28px; bottom: 44px; width: 230px; height: 230px; border-radius: 8px; border: 2px solid #000a; }

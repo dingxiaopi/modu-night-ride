@@ -277,3 +277,60 @@ export function buildCar(kind: keyof typeof SHAPES, color: number) {
   }
   return { group, wheels };
 }
+
+// ---- number plates: one shared atlas, drawn as a separate mesh only while close enough to read
+const PLATES = { blue: 24, green: 12, police: 4 }, COLS = 4, ROWS = 10;
+let plateMat: THREE.Material | null = null;
+function plateMaterial() {
+  if (plateMat) return plateMat;
+  const c = document.createElement('canvas'), g = c.getContext('2d')!, W = 256, H = 76, pick = (s: string) => s[Math.floor(Math.random() * s.length)];
+  c.width = W * COLS; c.height = H * ROWS;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < COLS * ROWS; i++) {
+    const kind = i < PLATES.blue ? 'blue' : i < PLATES.blue + PLATES.green ? 'green' : 'police', serial = Array.from({ length: kind === 'police' ? 4 : 5 }, (_, k) => pick(k === 1 && kind !== 'police' ? 'ABCDEFGHJKLMNPQRSTUVWXYZ' : '0123456789')).join('');
+    const sky = g.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, { blue: '#0b46b8', green: '#f2fbf5', police: '#f4f4f4' }[kind]); sky.addColorStop(1, { blue: '#0a3a9c', green: '#4cc488', police: '#e2e2e2' }[kind]);
+    g.save(); g.translate((i % COLS) * W, Math.floor(i / COLS) * H);
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    const ink = kind === 'blue' ? '#ffffff' : '#101214';
+    g.strokeStyle = ink; g.lineWidth = 3; g.strokeRect(5, 5, W - 10, H - 10);
+    g.fillStyle = ink; g.font = '700 48px "PingFang SC", "Microsoft YaHei", "Arial Narrow", sans-serif';
+    const text = kind === 'green' ? `沪${pick('AB')}${pick('DF')}${serial}` : `沪${pick('ABCDEFGJ')}·${serial}`;
+    g.fillText(text, kind === 'police' ? W / 2 - 22 : W / 2, H / 2 + 3, kind === 'police' ? W - 78 : W - 26);
+    if (kind === 'police') { g.fillStyle = '#d01818'; g.fillText('警', W - 36, H / 2 + 3); }
+    g.restore();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return (plateMat = new THREE.MeshBasicMaterial({ map: t, color: 0x9a9a94 })); // lit by the plate lamp
+}
+const plateGeo = new Map<string, THREE.BufferGeometry>();
+export function platesFor(kind: keyof typeof SHAPES) {
+  const s = SHAPES[kind], L = s.len / 2, set = kind === 'police' ? 'police' : kind === 'ev' || kind === 'm3' || kind === 'my' ? 'green' : 'blue';
+  const i = Math.floor(Math.random() * PLATES[set]) + (set === 'blue' ? 0 : set === 'green' ? PLATES.blue : PLATES.blue + PLATES.green), key = kind + i;
+  let g = plateGeo.get(key);
+  if (!g) {
+    g = mergeGeometries([new THREE.PlaneGeometry(0.44, 0.13).translate(0, 0.47, L + 0.102), new THREE.PlaneGeometry(0.44, 0.13).rotateY(Math.PI).translate(0, s.boot - 0.36, -L - 0.107)]);
+    const uv = g.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, ((i % COLS) + uv.getX(k)) / COLS, 1 - (Math.floor(i / COLS) + 1 - uv.getY(k)) / ROWS);
+    plateGeo.set(key, g);
+  }
+  return new THREE.LOD().addLevel(new THREE.Mesh(g, plateMaterial()), 0).addLevel(new THREE.Object3D(), 38, 0.1);
+}
+
+// ---- brake lights: a bloom of red over both tail lamps, the high-level lamp, and a wash on the road behind
+const brakeMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: 'varying vec2 u; void main(){ float r = length(u); gl_FragColor = vec4(vec3(2.6, .09, .04) * (pow(max(0., 1. - r), 2.) + .9 * smoothstep(.42, .2, length(u * vec2(1., 1.6)))), 1.); }' });
+export function brakeGlow(kind: keyof typeof SHAPES) {
+  const s = SHAPES[kind], L = s.len / 2, key = 'brake' + kind;
+  let g = plateGeo.get(key);
+  if (!g) {
+    g = mergeGeometries([...[-1, 1].map((x) => new THREE.PlaneGeometry(0.52, 0.3).rotateY(Math.PI - x * 0.35).translate(x * s.w * 0.37, s.boot - 0.17, -L - 0.09)),
+      new THREE.PlaneGeometry(0.5, 0.07).rotateY(Math.PI).translate(0, s.roof - 0.1, s.tail - 0.2)]);
+    plateGeo.set(key, g);
+  }
+  const m = new THREE.Mesh(g, brakeMat);
+  m.visible = false;
+  return m;
+}

@@ -8,6 +8,7 @@ import { Graph, segDist, type CityMap, type P2 } from './nav';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
 import { signalState, walkLeft, type Crossing } from './street';
+import { createSound } from './sound';
 import { loadPeople, makeCar, makePerson, SPECS, type CarKind } from './models';
 import './style.css';
 
@@ -95,7 +96,7 @@ const wide = (n: { e: { w: number; tunnel: boolean }[] }, i: number) => usable(n
 // ---- actors
 interface Car {
   kind: CarKind; x: number; z: number; h: number; v: number; hp: number; driver: 'none' | 'ai' | 'cop' | 'player';
-  group: THREE.Group; siren: THREE.Mesh[]; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number;
+  group: THREE.Group; siren: THREE.Mesh[]; brake: THREE.Object3D | null; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number;
 }
 /** Where a pedestrian is heading: vertex `i` of `way`, walked in direction `dir`, `side` metres off the line. */
 interface Route { way: P2[]; i: number; dir: number; side: number }
@@ -113,7 +114,10 @@ const removeCar = (c: Car) => { scene.remove(c.group); cars.splice(cars.indexOf(
 const start = graph.nodes[graph.nearest(-1040, -180, wide)];
 const player = { x: start.x, z: start.z, h: Math.PI / 2, car: null as Car | null, m: makePerson('player'), hp: 100 };
 scene.add(player.m.group);
-let money = 200, wanted = 0, unseen = 0, bust = 0, crimeCooldown = 0, portalArmed = true, portalAt = 0, playing = false;
+// progress survives a reload
+const SAVE = 'modu-night-ride', saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE) ?? '{}') as { money?: number; done?: number }; } catch { return {}; } })();
+let walking = 0, shake = 0, streak = 0;
+let money = Number.isFinite(saved.money) ? saved.money! : 200, wanted = 0, unseen = 0, bust = 0, crimeCooldown = 0, portalArmed = true, portalAt = 0, playing = false;
 
 const me = () => player.car ?? player;
 const distMe = (o: { x: number; z: number }) => Math.hypot(o.x - me().x, o.z - me().z);
@@ -227,8 +231,11 @@ let yaw = -Math.PI / 2, pitch = 0.2, lastLook = -9;
 addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat || !playing) return;
+  audio();
   keys.add(e.code);
   if (e.code === 'KeyE' || e.code === 'KeyF') toggleCar();
+  if (e.code === 'KeyH') horn();
+  if (e.code === 'KeyN' && sound) say(sound.mute() ? '已静音' : '声音已打开', 1.5);
   if (e.code === 'KeyM') $('map').classList.toggle('big');
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -243,19 +250,20 @@ renderer.domElement.addEventListener('click', () => { if (playing) void Promise.
 $('start').addEventListener('click', () => { playing = true; $('intro').remove(); audio(); say('去黄色光柱处取餐。附近有一辆电瓶车，按 E 骑上'); });
 const down = (...c: string[]) => c.some((k) => keys.has(k));
 
-// ---- sound: synthesised engine and siren
-let sound: { engine: OscillatorNode; eg: GainNode; siren: OscillatorNode; sg: GainNode } | null = null;
-function audio() {
-  const ac = new AudioContext(), lp = ac.createBiquadFilter();
-  lp.frequency.value = 420;
-  const osc = (type: OscillatorType, out: AudioNode) => {
-    const o = ac.createOscillator(), g = ac.createGain();
-    o.type = type; g.gain.value = 0; o.connect(g).connect(out); o.start();
-    return [o, g] as const;
-  };
-  lp.connect(ac.destination);
-  const [engine, eg] = osc('sawtooth', lp), [siren, sg] = osc('triangle', ac.destination);
-  sound = { engine, eg, siren, sg };
+// ---- sound
+let sound: ReturnType<typeof createSound> | null = null;
+const audio = () => { sound ??= createSound(); };
+document.addEventListener('visibilitychange', () => sound?.pause(document.hidden));
+const CUSTOM_HOUSE: P2 = map.buildings.find((b) => b.n === '上海海关')?.p[0] ?? [-1114, -85];
+/** Toot: people right in front jump aside. */
+function horn() {
+  const c = player.car;
+  if (!c) return;
+  sound?.horn(c.kind === 'ebike');
+  for (const p of peds) {
+    const dx = p.x - c.x, dz = p.z - c.z, f = dx * Math.sin(c.h) + dz * Math.cos(c.h);
+    if (f > 0 && f < 15 && Math.abs(dx * Math.cos(c.h) - dz * Math.sin(c.h)) < 3) p.panic = Math.max(p.panic, 1.3);
+  }
 }
 
 // ---- messages and crime
@@ -280,7 +288,7 @@ function toggleCar() {
     player.z = c.z - Math.sin(c.h) * 1.7;
     player.h = c.h;
     walls.resolve(player, 0.35);
-  street.posts(player, 0.25);
+    street.posts(player, 0.25);
     return;
   }
   const near = cars.filter((c) => Math.hypot(c.x - player.x, c.z - player.z) < 4.2).sort((a, b) => distMe(a) - distMe(b))[0];
@@ -301,7 +309,7 @@ function toggleCar() {
 
 // ---- delivery missions
 const FOODS = ['生煎馒头', '小笼包', '葱油拌面', '蟹粉豆腐', '排骨年糕', '粢饭团', '鲜肉月饼', '白斩鸡'];
-const mission = { stage: 'pickup' as 'pickup' | 'drop', node: -1, left: 0, total: 0, pay: 0, food: '', street: '', done: 0, dist: new Float64Array() };
+const mission = { stage: 'pickup' as 'pickup' | 'drop', node: -1, left: 0, total: 0, pay: 0, food: '', street: '', done: Number.isFinite(saved.done) ? saved.done! : 0, dist: new Float64Array() };
 const beacon = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 60, 32, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({
   transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: 'varying float y; void main(){ y = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
@@ -328,16 +336,17 @@ function updateMission(dt: number) {
   const n = graph.nodes[mission.node];
   if (mission.stage === 'drop') {
     mission.left -= dt;
-    if (mission.left <= 0) { say('超时了，差评一个。去接下一单吧'); setTarget('pickup'); return; }
+    if (mission.left <= 0) { streak = 0; sound?.late(); say('超时了，差评一个。去接下一单吧'); setTarget('pickup'); return; }
   }
   if (Math.hypot(n.x - me().x, n.z - me().z) > 6 || Math.abs(player.car?.v ?? 0) > 9) return;
-  if (mission.stage === 'pickup') { setTarget('drop'); say(`取到${mission.food}，送到${mission.street}！`); }
+  if (mission.stage === 'pickup') { setTarget('drop'); sound?.pickup(); say(`取到${mission.food}，送到${mission.street}！`); }
   else {
-    const tip = Math.round(mission.left / 3);
-    money += mission.pay + tip;
-    mission.done++;
+    const tip = Math.round(mission.left / 3), bonus = Math.round(mission.pay * Math.min(0.5, streak * 0.1));
+    money += mission.pay + tip + bonus;
+    mission.done++; streak++;
+    sound?.cash();
     if (player.car) player.car.hp = 100;
-    say(`送达！+¥${mission.pay}，准时小费 ¥${tip}`);
+    say(`送达！+¥${mission.pay}，准时小费 ¥${tip}${bonus ? `，连续 ${streak} 单准时再加 ¥${bonus}` : ''}`);
     setTarget('pickup');
   }
 }
@@ -682,6 +691,7 @@ function updatePlayer(dt: number) {
   }
   g.visible = true;
   const moving = f || s, sp = moving ? (down('ShiftLeft', 'ShiftRight') ? 6.2 : 1.9) : 0;
+  walking = sp;
   if (moving) {
     // yaw points from the player to the camera; forward is the opposite way
     const want = yaw + Math.PI + Math.atan2(-s, f);
@@ -715,6 +725,7 @@ function updateCamera(dt: number) {
   if (free < 1 && look.y + Math.sin(pitch) * d < 12) d = Math.max(1.2, d * free - 0.4);
   const lift = c ? (full - d) * 0.55 : 0; // backed against a wall: rise over the roof instead of clipping into it
   camera.position.set(look.x + Math.sin(yaw) * Math.cos(pitch) * d, Math.max(0.5, look.y + 0.5 + Math.sin(pitch) * d + lift), look.z + Math.cos(yaw) * Math.cos(pitch) * d);
+  if (shake > 0.002) { camera.position.x += Math.sin(time.value * 71) * shake; camera.position.y += Math.sin(time.value * 93) * shake * 0.7; shake *= Math.exp(-dt * 7); }
   camera.lookAt(look.x, look.y + 0.5, look.z);
   const fov = 62 + v * 0.35;
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
@@ -761,7 +772,7 @@ function drawMap() {
   mg.translate(mx(m.x), mz(m.z)); mg.rotate(-m.h + Math.PI); mg.scale(1 / k, 1 / k);
   mg.fillStyle = '#fff'; mg.beginPath(); mg.moveTo(0, -9); mg.lineTo(6, 7); mg.lineTo(0, 3); mg.lineTo(-6, 7); mg.fill();
 }
-let hudTimer = 0;
+let hudTimer = 0, lastSave = '';
 function updateHud(dt: number) {
   if ((hudTimer -= dt) > 0) return;
   hudTimer = 0.05;
@@ -770,6 +781,9 @@ function updateHud(dt: number) {
   $('stars').textContent = '★'.repeat(wanted) + '☆'.repeat(5 - wanted);
   $('stars').classList.toggle('hot', wanted > 0);
   $('money').textContent = `¥${money}`;
+  $('done').textContent = mission.done ? `已送 ${mission.done} 单` : '';
+  const save = JSON.stringify({ money, done: mission.done });
+  if (save !== lastSave) { lastSave = save; try { localStorage.setItem(SAVE, save); } catch { /* private mode: play on without saving */ } }
   $('speed').textContent = c ? `${Math.round(Math.abs(c.v) * 3.6)} km/h` : '';
   $('street').textContent = graph.nodes[i].e.find((e) => e.name)?.name ?? '';
   $('task').textContent = mission.stage === 'pickup' ? `取餐：${mission.food}（${mission.street}，${Math.round(d)} 米）`
@@ -784,10 +798,12 @@ function updateHud(dt: number) {
 const shot = params.get('cam')?.split(',').map(Number); // ?cam=x,y,z,tx,ty,tz for fixed views
 function step(dt: number) {
   time.value += dt;
+  const ridden = player.car, health = ridden?.hp ?? 0;
   if (playing) { updatePlayer(dt); updatePortals(); updateMission(dt); updatePolice(dt); }
   else player.m.move(0, dt), player.m.group.position.set(player.x, 0, player.z), player.m.group.rotation.set(0, player.h, 0);
   for (const c of cars) if (c.driver === 'ai') driveAI(c, dt); else if (c.driver === 'none') moveCar(c, 0, 0, true, dt);
   collideCars();
+  if (ridden && ridden === player.car && health - ridden.hp > 1.5) { sound?.crash(health - ridden.hp); shake = Math.min(0.35, shake + (health - ridden.hp) * 0.018); }
   for (const p of peds) updatePed(p, dt);
   for (const c of cars) {
     c.group.position.set(c.x, 0, c.z);
@@ -798,6 +814,7 @@ function step(dt: number) {
     c.spin += (c.v * dt) / 0.335;
     const roll = clamp(yawRate * c.v * (bike ? -0.075 : 0.0055), -0.5, 0.5);
     c.group.rotation.set(c.group.rotation.x + ((bike ? 0 : -acc * 0.0028) - c.group.rotation.x) * k, c.h, c.group.rotation.z + (roll - c.group.rotation.z) * k);
+    if (c.brake) c.brake.visible = c.driver !== 'none' && (acc < -2.5 || Math.abs(c.v) < 0.4);
     c.wheels.forEach((w, i) => { w.rotation.y = i < 2 ? c.steer : 0; w.children[0].rotation.x = c.spin; });
     c.siren.forEach((m, i) => (m.material as THREE.MeshBasicMaterial).color.setHex(i ? 0x1040ff : 0xff1020).multiplyScalar(wanted && Math.sin(time.value * 14 + i * Math.PI) > 0 ? 5 : 0.3));
   }
@@ -815,13 +832,14 @@ function frame(now: number) {
   river(dt);
   updateHud(dt);
   if (sound) {
-    const v = Math.abs(player.car?.v ?? 0), t = sound.engine.context.currentTime;
-    const electric = ['ev', 'm3', 'my'].includes(player.car?.kind ?? ''); // motor whine instead of gears
-    sound.engine.frequency.setTargetAtTime(player.car?.kind === 'ebike' ? 160 + v * 16 : electric ? 95 + v * 13 : 42 + (v % 13) * 7 + v * 1.5, t, 0.06);
-    sound.eg.gain.setTargetAtTime(player.car ? (player.car.kind === 'ebike' ? 0.015 : electric ? 0.012 + v * 0.0006 : 0.07) : 0, t, 0.1);
-    const cop = Math.min(...cars.filter((c) => c.driver === 'cop').map(distMe), 999);
-    sound.siren.frequency.setTargetAtTime(760 + Math.sin(time.value * 5) * 260, t, 0.03);
-    sound.sg.gain.setTargetAtTime(wanted ? 0.05 * clamp(1 - cop / 180, 0, 1) : 0, t, 0.1);
+    const c = player.car, cop = Math.min(...cars.filter((q) => q.driver === 'cop').map(distMe), 999);
+    let shore = 999;
+    for (const v of street.views) shore = Math.min(shore, Math.hypot(v.x - me().x, v.z - me().z));
+    sound.update({
+      drive: c && { v: c.v, type: c.kind === 'ebike' ? 'bike' : ['ev', 'm3', 'my'].includes(c.kind) ? 'electric' : 'petrol', skid: c.kind !== 'ebike' && down('Space') && Math.abs(c.v) > 6 },
+      walk: c ? 0 : walking, siren: wanted ? clamp(1 - cop / 180, 0, 1) : 0, river: clamp(1 - shore / 130, 0, 1),
+      bells: 1 / (1 + (Math.hypot(me().x - CUSTOM_HOUSE[0], me().z - CUSTOM_HOUSE[1]) / 190) ** 2),
+    }, dt);
   }
   composer.render();
   frames++;
