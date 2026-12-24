@@ -903,7 +903,7 @@ function carLamps() {
   for (const c of cars) {
     if (c.driver === 'none' || Math.abs(c.x - camera.position.x) > 185 || Math.abs(c.z - camera.position.z) > 185) continue;
     const L = SPECS[c.kind].len / 2, s = Math.sin(c.h), k = Math.cos(c.h), at = (f: number) => ({ x: c.x + s * f, z: c.z + k * f, h: c.h });
-    const cold = ['ev', 'm3', 'my', 'police'].includes(c.kind), p = c.kind === 'ebike' ? 1 : 1.35;
+    const cold = ['ev', 'm3', 'my', 'police'].includes(c.kind), p = c.kind === 'ebike' ? (c === player.car ? 1.9 : 1) : 1.35;
     list.push({ ...at(L - 0.3), kind: 0, size: 1, color: cold ? [p * 0.9, p * 0.97, p * 1.1] : [p, p * 0.9, p * 0.7] });
     list.push({ ...at(-L - 0.9), kind: 1, size: c.brake?.visible ? 5 : 2.6, color: c.brake?.visible ? [1.1, 0.05, 0.025] : [0.3, 0.012, 0.006] });
     if (c.driver === 'cop' && wanted) { const red = Math.sin(time.value * 14) > 0; list.push({ ...at(0), kind: 1, size: 16, color: red ? [2.4, 0.08, 0.1] : [0.1, 0.3, 2.8] }); }
@@ -960,7 +960,7 @@ if (params.has('play') || shot) { playing = !shot; $('intro').remove(); }
 if (shot) beacon.visible = false;
 if (shot) document.body.classList.add('shot');
 if (import.meta.env.DEV) {
-  Object.assign(window, { game: { player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
+  Object.assign(window, { game: { scene, player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
     get state() { return { x: me().x, z: me().z, h: me().h, v: player.car?.v ?? 0, wanted, money, portalArmed, cops: cars.filter((c) => c.driver === 'cop').length }; } } });
 }
 requestAnimationFrame(frame);
