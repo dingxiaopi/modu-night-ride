@@ -477,12 +477,33 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
       placed++;
     }
   }
+  // The North Bund lies just off the map but closes the view downriver. Positions are approximate: x, z, height, half width, half depth, kind, look, tone.
+  const NORTH: [number, number, number, number, number, number, (typeof LOOKS)[number], number][] = [
+    [-290, -1335, 320, 27, 27, -1, 'fins', 0.2], // White Magnolia Plaza
+    [1045, -1835, 263, 25, 25, 5, 'fins', 0.2], [1130, -1880, 263, 25, 25, 5, 'fins', 0.2], // Raffles City twins
+    [-690, -985, 130, 13, 24, 4, 'bands', 0.6], [-625, -1050, 118, 13, 24, 4, 'bands', 0.6], // Hyatt on the Bund
+    [-450, -1215, 105, 22, 16, 3, 'piers', 0.6], [-150, -1390, 172, 18, 18, 1, 'edges', 0.2], [-20, -1420, 138, 24, 15, 0, 'piers', 0.6], [95, -1475, 198, 19, 19, 0, 'fins', 0.86],
+    [215, -1490, 150, 22, 17, 3, 'bands', 0.2], [330, -1545, 180, 18, 20, 1, 'fins', 0.6], [470, -1555, 135, 26, 16, 4, 'piers', 0.6], [600, -1590, 210, 19, 19, 5, 'edges', 0.2],
+    [740, -1610, 160, 20, 18, 0, 'fins', 0.6], [880, -1640, 188, 19, 19, 2, 'bands', 0.86], [-380, -1480, 150, 18, 18, 1, 'fins', 0.6], [10, -1590, 165, 18, 18, 4, 'edges', 0.6],
+  ];
+  NORTH.forEach(([x, z, h, w, d, kind, look, tone], i) => {
+    const seed = (i + tone) / 13.7, turn = 0.42;
+    if (kind >= 0) { beacons.push(f.highrise(rot(rect(w, d), [x, z], turn), h, seed, kind, look)); return; }
+    // four petals in plan, closing towards the tips
+    const N = 40, ring = (k: number) => Array.from({ length: N }, (_, j): P2 => { const a = (j / N) * Math.PI * 2, r = w * k * (1 + 0.09 * Math.cos(4 * a)); return [x + Math.cos(a + turn) * r, z + Math.sin(a + turn) * r]; });
+    const tips = (lo: number, hi: number) => Array.from({ length: N }, (_, j) => lo + (hi - lo) * Math.abs(Math.cos((j / N) * Math.PI * 4)) ** 0.8);
+    const waist = h - 62, brim = tips(waist + 4, waist + 26);
+    f.loft([{ y: 0, p: ring(0.94) }, { y: h * 0.35, p: ring(1.03) }, { y: h * 0.62, p: ring(1) }, { y: waist + 26, p: ring(0.9), ys: brim }], look, seed, false);
+    f.loft([{ y: waist, p: ring(0.8) }, { y: h - 26, p: ring(0.74) }, { y: h, p: ring(0.6), ys: tips(h - 26, h) }], 'crown', 4.2 / 13.7); // a cool white seed that lights the petals fully
+    beacons.push([x, h + 1, z]);
+  });
   // Skyline beyond the mapped area, so the city does not stop at the edge.
   const { minX: X0, maxX: X1, minZ: Z0, maxZ: Z1 } = map.bounds;
   for (let k = 0; k < 5200; k++) {
     const q = (n: number) => { const v = Math.sin(k * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
     const x = -3900 + q(1) * 7800, z = -3400 + q(2) * 6800, w = 9 + q(3) * 14, d = 9 + q(4) * 14;
     if (x > X0 - 45 && x < X1 + 45 && z > Z0 - 45 && z < Z1 + 45) continue;
+    if (NORTH.some((t) => Math.hypot(t[0] - x, t[1] - z) < 75)) continue;
     if (map.water.some((r) => [[0, 0], [70, 0], [-70, 0], [0, 70], [0, -70]].some(([a, b]) => pointIn(x + a, z + b, r)))) continue;
     const h = 14 + q(5) * 34 + (q(6) > 0.82 ? 40 + q(7) * 130 : 0);
     if (h > 88) f.highrise(rot(rect(w, d), [x, z], q(8)), h, q(9)); else f.extrude(rot(rect(w, d), [x, z], q(8)), [], 0, h, h > 60 ? 'glass' : 'mid', q(9));
