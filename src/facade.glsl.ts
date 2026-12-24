@@ -129,8 +129,9 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   }
   if (bund) {
     float y = st == 6. ? 6. : vF.y, beam = .45 + .55 * pow(abs(f.x - .5) * 2., 1.5);
-    float up = .16 + 1.1 * exp(-max(y - 1., 0.) / 6.) + .5 * exp(-abs(H - 5. - y) / 5.) + .22 * exp(-abs(y - H * .5) / 6.);
-    flood = mix(vec3(1., .58, .24), vec3(1., .76, .5), fract(seed * 5.3)) * (.7 + .6 * fract(seed * 19.)) * up * mix(beam, .72, 1. - sharp) * (st == 6. ? .62 : 1.);
+    // ground fittings, a second row on the upper string course, and a cove under the cornice
+    float crest = max(y - (H - 5.2), 0.), up = .1 + 1.15 * exp(-max(y - 1., 0.) / 5.) + .3 * exp(-abs(y - H * .5) / 5.) + step(H - 5.2, y) * 1.15 * exp(-crest / 3.2) + .5 * exp(-max(H - 1.2 - y, 0.) / 1.1);
+    flood = mix(vec3(1., .45, .1), vec3(1., .58, .22), fract(seed * 5.3)) * mix(1.3, 1.9, smoothstep(150., 700., length(vWp - cameraPosition))) * (.7 + .6 * fract(seed * 19.)) * up * mix(beam, .72, 1. - sharp) * (st == 6. ? .62 : 1.);
   }
   if (st == 4.) flood = vec3(1., .72, .36) * (.2 + .55 * pow(abs(f.x - .5) * 2., 4.) * sharp);
 

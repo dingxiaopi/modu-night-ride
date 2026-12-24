@@ -85,7 +85,8 @@ function materials() {
     g.fillStyle = ['#ffe6a0', '#ffd0f0', '#ffffff', '#8a8c90'][i]; g.font = '800 118px "Songti SC", "PingFang SC", "Microsoft YaHei", serif'; g.letterSpacing = '26px'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n, 524, i * 160 + 86, 940);
   }));
   const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1, side: THREE.DoubleSide });
-  solid.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * vec3(1., .82, .6) * .16;'); }; // own deck lights
+  solid.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * vec3(1., .82, .6) * .16;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(.62, .6, .56));\n#include <opaque_fragment>'); }; // own deck lights; quay lamps must not burn out the white paint
   const led = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   led.onBeforeCompile = (sh) => { // a slow shimmer running from bow to stern
     sh.uniforms.time = time;

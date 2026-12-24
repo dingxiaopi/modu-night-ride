@@ -343,14 +343,22 @@ function addLandmarks(map: CityMap, f: Facades, scene: THREE.Object3D) {
     lathe([[0.12, 0], [0.05, 8]], 6, new THREE.MeshStandardMaterial({ color: 0x999999 }), c[0], 85, c[1]);
     const cv = document.createElement('canvas'), q = cv.getContext('2d')!;
     cv.width = cv.height = 512; q.translate(256, 256);
+    let shown = -1;
+    const draw = () => { // the hands follow the visitor's own clock
+    const now = new Date(), min = now.getMinutes();
+    if (min === shown) return false;
+    shown = min;
     q.fillStyle = '#3a2c18'; q.beginPath(); q.arc(0, 0, 256, 0, 7); q.fill();
     q.fillStyle = '#f4dfae'; q.beginPath(); q.arc(0, 0, 232, 0, 7); q.fill();
     q.fillStyle = '#1a140c'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.font = '700 50px Georgia, serif';
     ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].forEach((n, i) => { q.save(); q.rotate((i * Math.PI) / 6); q.fillText(n, 0, -178); q.restore(); });
     for (let i = 0; i < 60; i++) { q.save(); q.rotate((i * Math.PI) / 30); q.fillRect(-2, -228, i % 5 ? 3 : 7, 14); q.restore(); }
-    const now = new Date(), min = now.getMinutes();
     for (const [a, w, l] of [[((now.getHours() % 12) + min / 60) * 30, 17, 118], [min * 6, 11, 186]]) { q.save(); q.rotate((a * Math.PI) / 180); q.beginPath(); q.moveTo(-w, 26); q.lineTo(0, -l); q.lineTo(w, 26); q.fill(); q.restore(); }
+    return true;
+    };
+    draw();
     const dial = new THREE.CanvasTexture(cv); dial.colorSpace = THREE.SRGBColorSpace; dial.anisotropy = 8;
+    setInterval(() => { if (draw()) dial.needsUpdate = true; }, 2000);
     const face = new THREE.MeshBasicMaterial({ map: dial, color: new THREE.Color(0.82, 0.78, 0.7) });
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 - BUND, g = new THREE.Mesh(new THREE.CircleGeometry(4.1, 48), face);
@@ -420,7 +428,7 @@ const GLSL_NOISE = `
   float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-  vec3 fogged(vec3 c, float d){ return mix(fogColor, c, exp(-d * d * ${(FOG_DENSITY * FOG_DENSITY).toExponential(4)})); }`;
+  vec3 fogged(vec3 c, float d){ return mix(fogColor + vec3(.055, .04, .055) * smoothstep(1300., 3600., d), c, exp(-d * d * ${(FOG_DENSITY * FOG_DENSITY).toExponential(4)})); }`;
 
 export interface City { walls: Walls; street: Street; mirror: Reflector; river: (dt: number) => void }
 
@@ -554,8 +562,20 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     return o;
   };
   layer(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), -20,
-    `c = texture2D(tPave, vW.xz / 2.4).rgb * vec3(.5, .52, .56) * (.65 + .5 * noise(vW.xz * .25)); c += wet(.5, texture2D(tPaveN, vW.xz / 2.4).xy - .5);`);
-  layer(flat(map.green).rotateX(-Math.PI / 2), -19, 'c = texture2D(tGrass, vW.xz / 2.7).rgb * vec3(.3, .36, .26) * (.55 + .6 * noise(vW.xz * .3));');
+    `c = texture2D(tPave, vW.xz / 2.4).rgb * vec3(.5, .52, .56) * (.65 + .5 * noise(vW.xz * .25)); c += wet(.5, texture2D(tPaveN, vW.xz / 2.4).xy - .5);
+    vec2 beyond = max(abs(vW.xz) - vec2(1440., 900.), 0.); float out1 = smoothstep(0., 60., max(beyond.x, beyond.y));
+    if (out1 > 0.) { // streets of the city past the mapped area: lamplit carriageways, lamps and tail lights
+      vec2 g = mat2(.966, .259, -.259, .966) * vW.xz, fw = max(fwidth(g), vec2(.01)); vec3 s = vec3(0.);
+      for (int i = 0; i < 2; i++) {
+        vec2 q = i == 0 ? g : g.yx, w = i == 0 ? fw : fw.yx; float P = i == 0 ? 118. : 164., id = floor(q.x / P), x = (fract(q.x / P) - .5) * P, main = step(.68, hash(vec2(id, float(i) + 3.)));
+        float hw = mix(5., 11., main), cov = 1. - smoothstep(hw - w.x, hw + w.x, abs(x));
+        s += vec3(1., .6, .28) * cov * mix(.05, .13, main) * hw / (hw + w.x);
+        float r = max(1.1, max(w.x, w.y) * .8), ly = (fract(q.y / 32.) - .5) * 32., lamp = exp(-(pow(abs(x) - hw, 2.) + ly * ly) / (r * r));
+        s += vec3(1.5, .95, .5) * lamp * min(1., 3. / r);
+        float lane = exp(-pow((abs(x) - hw * .45) / max(1., w.x), 2.)), car = step(.72, hash(vec2(floor((q.y + sign(x) * time * 9.) / 14.), id + float(i) * 57.)));
+        s += (x > 0. ? vec3(1.1, .1, .05) : vec3(1., .92, .75)) * lane * car * main * .4 * min(1., 2. / max(1., w.x)); }
+      c = mix(c, c * .55 + s, out1); }`);
+  layer(flat(map.green).rotateX(-Math.PI / 2), -19, 'float gl = dot(texture2D(tGrass, vW.xz / 2.7).rgb, vec3(.3, .6, .1)); c = gl * vec3(.13, .2, .085) * (.45 + .75 * noise(vW.xz * .3)) * (.7 + .5 * noise(vW.xz * .035));');
   // the tower's forecourt: rings of pale and dark granite with light set into the joints
   layer(new THREE.CircleGeometry(68, 96).rotateX(-Math.PI / 2).translate(PEARL[0], 0, PEARL[1]), -18.5, `vec2 q = vW.xz - vec2(${PEARL[0].toFixed(1)}, ${PEARL[1].toFixed(1)}); float r = length(q), a = atan(q.y, q.x) / 6.2832, fr = fwidth(r);
     float band = mod(floor(r / 4.), 2.), wedge = mod(floor(a * 36. + .5 * band), 2.); vec3 st = texture2D(tPave, vW.xz / 1.8).rgb;
