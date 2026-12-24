@@ -32,7 +32,7 @@ npm run map                         # 重新生成 public/map.json
 | `src/sound.ts` | 全部合成音效，`createSound()` 返回每帧更新函数和各种提示音 |
 | `src/waibaidu.ts` | 外白渡桥 |
 | `src/nav.ts` | 地图类型、路网 `Graph`、2D 碰撞 `Walls` |
-| `scripts/film/` | 1 分钟宣传片：分镜、配乐、合成，用法见其中的 `README.md` |
+| `scripts/film/` | 宣传片：分镜、配乐、合成，用法见其中的 `README.md` |
 | `scripts/build-map.mjs` | OSM 转游戏地图：去重、补楼高、分类 |
 
 数据流：`data/osm-raw.json` → `npm run map` → `public/map.json` → `buildCity()` / `Graph`。不要手改 `public/map.json`。

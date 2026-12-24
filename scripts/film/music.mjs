@@ -1,6 +1,6 @@
 // Original soundtrack for the trailer, synthesised from scratch: node scripts/film/music.mjs out.wav
 import { writeFileSync } from 'node:fs';
-const SR = 48000, BAR = 2.4, BEAT = BAR / 4, S16 = BAR / 16, BARS = 25, N = Math.round(SR * BAR * BARS);
+const SR = 48000, BAR = 2.4, BEAT = BAR / 4, S16 = BAR / 16, BARS = 22, N = Math.round(SR * BAR * BARS);
 const bus = () => [new Float32Array(N), new Float32Array(N)];
 const dry = bus(), wet = bus(), duck = bus(); // duck: pads and bass, pushed down by the kick
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
@@ -35,36 +35,28 @@ const ARP = [0, 2, 1, 3, 2, 1, 3, 2];
 const TUNE = [[[0, 76, 3], [3, 74, 1], [4, 72, 2], [6, 69, 6], [12, 72, 2], [14, 74, 2]], [[0, 76, 4], [4, 79, 2], [6, 76, 6], [12, 74, 4]], [[0, 72, 3], [3, 74, 1], [4, 76, 4], [8, 79, 4], [12, 81, 4]], [[0, 79, 4], [4, 76, 2], [6, 74, 8]]];
 function drums(b, k = 1) { for (let s = 0; s < 16; s += 4) kick(at(b, s), 0.85 * k); snare(at(b, 4), 0.36 * k); snare(at(b, 12), 0.36 * k); for (let s = 0; s < 16; s++) hat(at(b, s), (s % 4 === 2 ? 0.17 : 0.07) * k, s % 4 === 2 ? 26 : 70, s % 2 ? 0.35 : -0.2); }
 for (let b = 0; b < BARS; b++) {
-  const c = CH[b % 4], r = ROOT[b % 4], chase = b >= 13 && b < 16, calm = b < 4 || b === 11 || b === 12 || b === 18 || b >= 23, big = b >= 19 && b < 22;
-  if (chase) {
-    const n = [33, 33, 29][b - 13]; pad(at(b), [57, 60, 63 + (b === 15 ? 1 : 0)], BAR - 0.05, 0.07, 1500);
-    for (let s = 0; s < 16; s++) bass(at(b, s), n + (s % 8 === 6 ? 12 : s % 8 === 7 ? 10 : 0), S16 * 0.7, 0.36);
-    drums(b); if (b === 15) for (let s = 8; s < 16; s++) snare(at(b, s), 0.1 + s * 0.017);
-    for (let s = 0; s < 16; s += 3) pluck(at(b, s), 81 - (s % 2) * 5, 0.08, 0.5);
-    continue;
-  }
-  if (b < 24) pad(at(b), c, BAR, calm ? 0.12 : 0.1, b < 2 ? 700 : big ? 2600 : 1300);
-  if (b >= 1 && b < 24) for (let s = 0; s < 16; s += b < 4 || b === 18 ? 2 : 1) pluck(at(b, s), c[ARP[(s >> (b < 4 ? 1 : 0)) % 8]] + 12 + (big && s % 8 > 5 ? 12 : 0), b < 4 ? 0.1 : 0.075, s % 2 ? 0.55 : -0.55);
+  const c = CH[b % 4], r = ROOT[b % 4], calm = b < 4 || b === 11 || b === 12 || b === 15 || b >= 20, big = b >= 16 && b < 19;
+  if (b < 21) pad(at(b), c, BAR, calm ? 0.12 : 0.1, b < 2 ? 700 : big ? 2600 : 1300);
+  if (b >= 1 && b < 21) for (let s = 0; s < 16; s += b < 4 || b === 15 ? 2 : 1) pluck(at(b, s), c[ARP[(s >> (b < 4 ? 1 : 0)) % 8]] + 12 + (big && s % 8 > 5 ? 12 : 0), b < 4 ? 0.1 : 0.075, s % 2 ? 0.55 : -0.55);
   if (b >= 2 && b < 4) for (let s = 0; s < 16; s += 8) kick(at(b, s), 0.5);
   if (b >= 4 && !calm) { drums(b, b < 6 ? 0.8 : 1); for (const s of [0, 3, 6, 8, 11, 14]) bass(at(b, s), r + (s === 14 ? 12 : 0), S16 * 1.8); }
-  if (b === 11 || b === 12 || b === 18) { kick(at(b), 0.7); kick(at(b, 8), 0.5); bass(at(b), r, BAR * 0.9, 0.24); for (let s = 2; s < 16; s += 4) hat(at(b, s), 0.1, 30); }
-  if ((b >= 6 && b < 11) || b === 16 || b === 17 || (b >= 19 && b < 23)) for (const [s, m, l] of TUNE[b % 4]) { lead(at(b, s), m, l * S16 * 0.92, big ? 0.13 : 0.1); if (big || b === 16 || b === 17) pluck(at(b, s), m + 12, 0.09, 0.2); }
+  if (b === 11 || b === 12 || b === 15) { kick(at(b), 0.7); kick(at(b, 8), 0.5); bass(at(b), r, BAR * 0.9, 0.24); for (let s = 2; s < 16; s += 4) hat(at(b, s), 0.1, 30); }
+  if ((b >= 6 && b < 11) || b === 13 || b === 14 || (b >= 16 && b < 20)) for (const [s, m, l] of TUNE[b % 4]) { lead(at(b, s), m, l * S16 * 0.92, big ? 0.13 : 0.1); if (big || b === 13 || b === 14) pluck(at(b, s), m + 12, 0.09, 0.2); }
 }
-for (const m of [45, 57, 60, 64, 71, 76]) pluck(at(23), m, 0.16, 0, 1);
-pad(at(24), [57, 60, 64, 71], BAR * 0.6, 0.1, 900); for (const [s, m] of [[0, 76], [4, 81], [8, 88]]) pluck(at(24, s), m, 0.14, 0, 1);
-for (const [b, l] of [[2, 1.2], [4, 1.2], [6, 1.2], [13, 1.2], [16, 0.8], [19, 1.6]]) rise(at(b) - l, l);
-for (const b of [2, 6, 13, 16, 19, 22]) boom(at(b), b === 6 ? 0.5 : 0.7);
+for (const m of [45, 57, 60, 64, 71, 76]) pluck(at(20), m, 0.16, 0, 1);
+pad(at(21), [57, 60, 64, 71], BAR * 0.6, 0.1, 900); for (const [s, m] of [[0, 76], [4, 81], [8, 88]]) pluck(at(21, s), m, 0.14, 0, 1);
+for (const [b, l] of [[2, 1.2], [4, 1.2], [6, 1.2], [13, 1.2], [16, 1.6]]) rise(at(b) - l, l);
+for (const b of [2, 6, 13, 16, 19]) boom(at(b), b === 6 ? 0.5 : 0.7);
 // ---- effects tied to the picture
 { const w = lowpass(() => rnd(), (x) => 380 + 160 * Math.sin(x * 1.3)); voice(0, 9, (x, i) => w(x, i) * (0.7 + 0.3 * Math.sin(x * 0.9)), { g: 0.16, a: 1.2, r: 1 }); } // river
 for (const [t, g] of [[0.7, 0.16]]) { const o = stack(98, [-5, 5]), o2 = stack(147, [-4, 4]); voice(t, 1.7, lowpass(() => o() + o2() * 0.6, () => 520), { g, pan: -0.4, a: 0.2, r: 0.5, send: 0.9 }); } // ship
 for (const s of [0, 0.22]) voice(at(5, 4) + s, 0.12, (x) => Math.sin(2 * Math.PI * 1180 * x) * 0.6 + Math.sin(2 * Math.PI * 1475 * x) * 0.4, { g: 0.09, pan: 0.3, send: 0.3 }); // horn
-{ let p = 0; voice(at(13), BAR * 3 - 0.3, (x) => { const f = 640 + 380 * (0.5 - 0.5 * Math.cos(2 * Math.PI * x * 0.62)); p += f / SR; return Math.tanh(2 * Math.sin(2 * Math.PI * p)); }, { g: 0.05, pan: -0.35, a: 0.4, r: 0.3, send: 0.6 }); } // siren
 const PAID = Number(process.env.PAID ?? 0.4);
-for (const [d, m] of [[0, 88], [0.09, 93]]) voice(at(18) + PAID + d, 0.7, (x) => (Math.sin(2 * Math.PI * hz(m) * x) + 0.4 * Math.sin(2 * Math.PI * hz(m) * 2.76 * x) * Math.exp(-x * 9)) * Math.exp(-x * 6), { g: 0.2, a: 0.001, send: 0.6 }); // order paid
+for (const [d, m] of [[0, 88], [0.09, 93]]) voice(at(15) + PAID + d, 0.7, (x) => (Math.sin(2 * Math.PI * hz(m) * x) + 0.4 * Math.sin(2 * Math.PI * hz(m) * 2.76 * x) * Math.exp(-x * 9)) * Math.exp(-x * 6), { g: 0.2, a: 0.001, send: 0.6 }); // order paid
 
 // ---- mix: pump, echo, reverb, soft clip
 for (let i = 0; i < N; i++) {
-  const t = i / SR, b = Math.floor(t / BAR), on = b >= 4 && b < 23 && b !== 11 && b !== 12 && b !== 18, k = on ? 1 - 0.55 * Math.exp(-(t % BEAT) * 9) : 1;
+  const t = i / SR, b = Math.floor(t / BAR), on = b >= 4 && b < 20 && b !== 11 && b !== 12 && b !== 15, k = on ? 1 - 0.55 * Math.exp(-(t % BEAT) * 9) : 1;
   for (const c of [0, 1]) dry[c][i] += duck[c][i] * k;
 }
 const D = Math.round(S16 * 3 * SR);

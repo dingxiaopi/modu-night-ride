@@ -1,4 +1,4 @@
-// One-minute trailer, rendered frame by frame inside the game. See README.md in this folder.
+// Trailer, rendered frame by frame inside the game. See README.md in this folder.
 import { show } from '/src/city.ts';
 
 const W = 1920, H = 1080, FPS = 60, BAR = 2.4, HOST = '/film-out', TITLE = '我在魔都送外卖';
@@ -43,9 +43,7 @@ const put = (car, pose, v) => Object.assign(car, pose, { v });
 /** Point given in the rider's frame: right, up, forward. */
 const by = (p, r, u, f) => [p.x - Math.cos(p.h) * r + Math.sin(p.h) * f, u, p.z + Math.sin(p.h) * r + Math.cos(p.h) * f];
 
-const hidden = [];
 function mount(x, z, h) {
-  for (const q of hidden.splice(0)) { q.m.group.visible = true; g.peds.push(q); }
   for (const o of g.cars.filter((q) => q.driver === 'cop')) { o.group.parent?.remove(o.group); g.cars.splice(g.cars.indexOf(o), 1); }
   g.calm(); g.keys.clear(); player.hp = 100;
   if (player.car?.kind !== 'ebike') {
@@ -138,16 +136,6 @@ export const SHOTS = {
     g.show(false); g.beacon.visible = false; const ride = line([[-1092, -731], [-1086.4, -759.2], [-1057.7, -863.7]], 2.2), go = rideShot(ride, 16, 10.5, {});
     return { view: (t, k) => { const p = go(t); lens(56); return [...by(p, mix(-2.6, 1.8, ease(k)), mix(3, 1.5, k), mix(6.5, 7.5, k)), ...by(p, 0, 2.6, -4)]; },
       over: (t) => { shade(); caption('骑上外白渡桥', t, 0.3, 4.5); } };
-  } },
-  chase: { bars: 3, setup() {
-    g.show(false); g.beacon.visible = false; const ride = bundS(), go = rideShot(ride, 330, 15, {}); order('drop', [-985, 168], 74);
-    const lanes = [[-1.2, 8], [2.4, 12.5], [-1.8, 17], [2.2, 21.5]], cops = lanes.map(() => g.spawnCar('police', 0, 0, 0, 'cop'));
-    clear(ride, 300, 460, 6);
-    for (const q of g.peds.splice(0)) { q.m.group.visible = false; hidden.push(q); } // no one gets run over in a trailer
-    const chase = (t) => { const p = go(t); cops.forEach((o, i) => { const s = 330 + 15 * t - lanes[i][1] + Math.sin(t * 1.1 + i * 2) * 1.6 + t * 0.35; put(o, ride.pose(s, lanes[i][0] + Math.sin(t * 0.9 + i) * 0.5), 15); o.hp = 100; }); return p; };
-    for (let i = 0; i < 30; i++) { chase(0.001); g.crime(3, '冲撞警车'); g.tick(1 / 60); }
-    return { view: (t, k) => { const p = chase(t); lens(50); return t < 3.6 ? [...by(p, mix(1.9, 2.7, t / 3.6), 1.25, 5.2), ...by(p, -0.6, 1.35, -6)] : [...by(p, -3.4, mix(5.5, 4.2, k), mix(-32, -28, k)), ...by(p, -1, 1, 4)]; },
-      over: (t) => { hud(true); toast('冲撞警车，通缉 3 星！', t, 0.15, 3.2); shade(); caption('骑太野，警察真的会追', t, 3.5, 7); } };
   } },
   pearl: { bars: 2, setup() {
     g.show(false); g.beacon.visible = false; const ride = line(road([484, -54], [4, -245]), 3.5), go = rideShot(ride, 262, 11, {});
