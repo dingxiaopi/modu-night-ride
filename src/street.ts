@@ -377,7 +377,9 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
       { vec2 o = instanceMatrix[3].xz; transformed.xz += .035 * vec2(sin(time * 1.3 + o.x + position.y * 2.), cos(time * 1.1 + o.y + position.x * 2.)); }
       #endif`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.r;')
-      .replace('#include <opaque_fragment>', `{ float hi = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)); outgoingLight *= 1. / (1. + 4. * max(0., hi - .07)); }\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `{ // compress the light, not the leaf: keeps leaf colour and texture right next to a lamp
+        vec3 leafC = max(diffuseColor.rgb, vec3(.012)), lit = outgoingLight / leafC; float hi = max(lit.r, max(lit.g, lit.b));
+        outgoingLight = leafC * lit / (1. + .55 * max(0., hi - .5)) * mix(vec3(1.), vec3(.86, 1., .7), smoothstep(.4, 2., hi)); }\n#include <opaque_fragment>`);
   };
   const bark = new THREE.MeshStandardMaterial({ map: tex('bark_platanus_diff'), normalMap: tex('bark_platanus_nor_gl', false), roughness: 0.95 });
   bark.onBeforeCompile = (sh) => { // London-plane bark: pale grey-green with flaked cream patches

@@ -96,7 +96,7 @@ const wide = (n: { e: { w: number; tunnel: boolean }[] }, i: number) => usable(n
 // ---- actors
 interface Car {
   kind: CarKind; x: number; z: number; h: number; v: number; hp: number; driver: 'none' | 'ai' | 'cop' | 'player';
-  group: THREE.Group; siren: THREE.Mesh[]; brake: THREE.Object3D | null; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number;
+  group: THREE.Group; siren: THREE.Mesh[]; brake: THREE.Object3D | null; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number; dodge: number;
 }
 /** Where a pedestrian is heading: vertex `i` of `way`, walked in direction `dir`, `side` metres off the line. */
 interface Route { way: P2[]; i: number; dir: number; side: number }
@@ -104,7 +104,7 @@ interface Ped extends Route { jam: number; x: number; z: number; h: number; spee
 const cars: Car[] = [], peds: Ped[] = [];
 
 function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver']) {
-  const c: Car = { kind, x, z, h, v: 0, hp: 100, driver, from: -1, to: -1, stuck: 0, off: 0, pv: 0, ph: h, steer: 0, spin: 0, ...makeCar(kind) };
+  const c: Car = { kind, x, z, h, v: 0, hp: 100, driver, from: -1, to: -1, stuck: 0, off: 0, dodge: 0, pv: 0, ph: h, steer: 0, spin: 0, ...makeCar(kind) };
   scene.add(c.group);
   cars.push(c);
   return c;
@@ -136,7 +136,7 @@ function placeOnRoad(c: Car, i: number) {
   if (!out.length) return false;
   const e = out[Math.floor(Math.random() * out.length)], t = graph.nodes[e.to];
   if (cars.some((o) => o !== c && Math.hypot(o.x - n.x, o.z - n.z) < 9)) return false;
-  Object.assign(c, { x: n.x, z: n.z, h: Math.atan2(t.x - n.x, t.z - n.z), v: 6, from: i, to: e.to, stuck: 0, off: laneOffset(e.w) });
+  Object.assign(c, { x: n.x, z: n.z, h: Math.atan2(t.x - n.x, t.z - n.z), v: 6, from: i, to: e.to, stuck: 0, dodge: 0, off: laneOffset(e.w) });
   return true;
 }
 const laneOffset = (w: number) => (w < 6 ? 0.8 : w / 4);
@@ -312,8 +312,8 @@ const FOODS = ['生煎馒头', '小笼包', '葱油拌面', '蟹粉豆腐', '排
 const mission = { stage: 'pickup' as 'pickup' | 'drop', node: -1, left: 0, total: 0, pay: 0, food: '', street: '', done: Number.isFinite(saved.done) ? saved.done! : 0, dist: new Float64Array() };
 const beacon = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 60, 32, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({
   transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
-  vertexShader: 'varying float y; void main(){ y = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-  fragmentShader: 'varying float y; void main(){ gl_FragColor = vec4(vec3(1., .72, .1) * pow(1. - y, 3.) * .9, 1.); }',
+  vertexShader: 'varying float y; varying float d; void main(){ y = uv.y; vec4 p = modelViewMatrix * vec4(position, 1.); d = length((modelViewMatrix * vec4(0., 0., 0., 1.)).xyz); gl_Position = projectionMatrix * p; }',
+  fragmentShader: 'varying float y; varying float d; void main(){ gl_FragColor = vec4(vec3(1., .66, .12) * pow(1. - y, 3.) * mix(.1, .55, smoothstep(8., 110., d)), 1.); }', // soft up close, a clear marker from afar
 }));
 scene.add(beacon);
 function setTarget(stage: 'pickup' | 'drop') {
@@ -419,14 +419,23 @@ function driveAI(c: Car, dt: number) {
   }
   // right-hand traffic: the lane sits to the right of the centreline
   const t = Math.min(len, Math.max(0, along) + 7);
-  const steer = steerTo(c, a.x + ux * t - uz * c.off, a.z + uz * t + ux * c.off);
+  // pull out around a vehicle left standing in the lane
+  const parked = (o: Car) => o.driver === 'none' || (o.driver === 'player' && Math.abs(o.v) < 0.5);
+  let out = 0;
+  for (const o of cars) {
+    if (o === c || Math.abs(o.x - c.x) > 24 || Math.abs(o.z - c.z) > 24 || !parked(o)) continue;
+    const s = (o.x - a.x) * ux + (o.z - a.z) * uz - along, side = (o.z - a.z) * ux - (o.x - a.x) * uz - c.off;
+    if (s > -5 && s < 20 && Math.abs(side) < 2.6) out = Math.min(out, side - 2.9);
+  }
+  c.dodge += clamp(out - c.dodge, -3.2 * dt, 1.6 * dt);
+  const lane = c.off + c.dodge, steer = steerTo(c, a.x + ux * t - uz * lane, a.z + uz * t + ux * lane);
   let want = 13 * (1 - 0.6 * Math.abs(steer));
   const fx = Math.sin(c.h), fz = Math.cos(c.h);
   const block = (x: number, z: number, wide: number) => {
     const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz;
     if (f > 0 && f < 6 + c.v * 1.1 && Math.abs(dx * fz - dz * fx) < wide) want = Math.min(want, Math.max(0, (f - 6.5) * 1.2));
   };
-  for (const o of cars) if (o !== c) block(o.x, o.z, 1.9);
+  for (const o of cars) if (o !== c) { const w = want; block(o.x, o.z, out < 0 && parked(o) ? 1.75 : 1.9); if (out < 0 && parked(o) && w > want) want = Math.max(want, Math.min(w, 2.6)); }
   for (const p of peds) if (!p.down) block(p.x, p.z, 1.5);
   if (!player.car) block(player.x, player.z, 1.6);
   for (const s of signals) { // hold at the stop line on red
@@ -855,6 +864,7 @@ function frame(now: number) {
 }
 if (button) { button.disabled = false; button.textContent = '开始接单'; }
 if (params.has('play') || shot) { playing = !shot; $('intro').remove(); }
+if (shot) beacon.visible = false;
 if (shot) document.body.classList.add('shot');
 if (import.meta.env.DEV) {
   Object.assign(window, { game: { player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, toggleCar, crime, renderer, camera, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
