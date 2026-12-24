@@ -689,8 +689,8 @@ function collideCars() {
       if (player.car && (a === player.car || b === player.car) && rel > 7) {
         const other = a === player.car ? b : a;
         const mine = a === player.car ? va : -vb; // only blame the player for their own momentum
-        if (other.driver === 'cop') { if (mine > 9) crime(2, '冲撞警车'); }
-        else if (other.driver === 'ai' && mine > 12) crime(1, '肇事');
+        if (other.driver === 'cop') { if (mine > 9 && mine > rel * 0.65 && wanted < 3) crime(2, '冲撞警车'); } // a patrol car cutting in or ramming is its own fault
+        else if (other.driver === 'ai' && mine > 12 && mine > rel * 0.55) crime(1, '肇事');
       }
     }
   }
