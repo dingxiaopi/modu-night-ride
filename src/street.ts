@@ -52,12 +52,12 @@ const canvas = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => voi
 // ---- plane trees
 /** Twig with small lobed leaves. */
 const leafTexture = () => canvas(512, 512, (g) => {
-  g.strokeStyle = '#4a3c28'; g.lineWidth = 4;
+  g.strokeStyle = '#34361f'; g.lineWidth = 4;
   for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(256, 256); const a = i * 0.7; g.quadraticCurveTo(256 + Math.cos(a) * 110, 256 + Math.sin(a) * 90, 256 + Math.cos(a + 0.3) * 215, 256 + Math.sin(a + 0.3) * 215); g.stroke(); }
   for (let i = 0; i < 210; i++) {
     const a = rnd(i) * 6.283, d = Math.sqrt(rnd(i + 200)) * 225, s = 15 + rnd(i + 400) * 13, l = 22 + rnd(i + 600) * 24;
     g.save(); g.translate(256 + Math.cos(a) * d, 256 + Math.sin(a) * d); g.rotate(rnd(i + 800) * 7); g.scale(1, 0.62 + rnd(i + 70) * 0.38);
-    g.fillStyle = `hsl(${rnd(i + 30) > 0.9 ? 48 : 76 + rnd(i + 900) * 30} ${36 + rnd(i + 950) * 18}% ${l}%)`;
+    g.fillStyle = `hsl(${rnd(i + 30) > 0.9 ? 62 : 76 + rnd(i + 900) * 30} ${36 + rnd(i + 950) * 18}% ${l}%)`;
     g.beginPath();
     for (let k = 0; k <= 30; k++) { const t = (k / 30) * 6.283, r = s * (0.5 + 0.5 * Math.abs(Math.cos(t * 2.5)) ** 1.3); g.lineTo(Math.cos(t) * r, Math.sin(t) * r); }
     g.fill();
@@ -368,9 +368,8 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   const metal = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.6 }), parts = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 });
   place(lampItems, lampPost(), metal, { d1: 420 });
   place(lampItems, mergeGeometries([-1, 1].map((k) => new THREE.SphereGeometry(0.2, 12, 8).scale(1, 0.8, 1).translate(k * 0.62, 6.22, 0))), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.2) }));
-  place(lampItems, new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2), glowMaterial(0xffa650, 0.2), { ground: -13 });
   const leaf = leafTexture();
-  const leaves = new THREE.MeshStandardMaterial({ map: leaf, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, color: 0xc4cc9c, emissive: 0x4a3a14, emissiveMap: leaf, emissiveIntensity: 0.6 });
+  const leaves = new THREE.MeshStandardMaterial({ map: leaf, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, color: 0xc4cc9c, emissive: 0x4a3a14, emissiveMap: leaf, emissiveIntensity: 0.3 });
   leaves.onBeforeCompile = (sh) => { // leaves glow a little where street light shines through, and stir in the wind
     sh.uniforms.time = time;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float time;').replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -405,7 +404,6 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   // promenade and plaza lights: slim column with a frosted lantern
   place(lampKind, mergeGeometries([new THREE.CylinderGeometry(0.13, 0.16, 0.5, 10).translate(0, 0.25, 0), new THREE.CylinderGeometry(0.05, 0.06, 3.5, 8).translate(0, 2, 0), new THREE.CylinderGeometry(0.2, 0.16, 0.05, 14).translate(0, 4.52, 0), new THREE.CylinderGeometry(0.15, 0.12, 0.06, 14).translate(0, 3.75, 0)]), metal, { d1: 300 });
   place(lampKind, new THREE.CylinderGeometry(0.15, 0.125, 0.7, 12).translate(0, 4.14, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.3, 1.75, 1.15) }));
-  place(lampKind, new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), glowMaterial(0xffb468, 0.2), { ground: -13 });
   { // From a distance a lantern is smaller than a pixel; draw it as a point of light so the banks still sparkle.
     const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([...lampItems.map((q) => [q.x, 6.2, q.z]), ...lampKind.map((q) => [q.x, 4.2, q.z])].flat(), 3));
     const far = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,

@@ -1,5 +1,6 @@
 // Builds the static city: facades, landmarks, ground, river and street furniture.
 import * as THREE from 'three';
+import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CITY_GLOW, FACADE_COLOR, FACADE_PARS } from './facade.glsl';
@@ -599,10 +600,11 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
 
   const layer = (g: THREE.BufferGeometry, order: number, body: string, additive = false) => {
     const m = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: mu.tDiffuse, textureMatrix: { value: new THREE.Matrix4() }, time, fogColor: { value: FOG },
+      uniforms: { ...LIGHT_UNIFORMS, tDiffuse: mu.tDiffuse, textureMatrix: { value: new THREE.Matrix4() }, time, fogColor: { value: FOG },
         tAsphalt: { value: tex('asphalt_02_diff') }, tAsphaltN: { value: tex('asphalt_02_nor_gl', false) }, tPave: { value: tex('granite_tile_03_diff') }, tPaveN: { value: tex('granite_tile_03_nor_gl', false) }, tGrass: { value: tex('leafy_grass_diff') } },
       vertexShader: GLSL_VERT.replace('MIRROR', 'inverse(mat4(1.,0.,0.,0., 0.,0.,-1.,0., 0.,1.,0.,0., 0.,0.,0.,1.)) * w'),
-      fragmentShader: `uniform sampler2D tDiffuse, tAsphalt, tAsphaltN, tPave, tPaveN, tGrass; uniform float time; uniform vec3 fogColor; varying vec4 vM; varying vec3 vW; varying vec2 vU; ${GLSL_NOISE}
+      fragmentShader: `uniform sampler2D tDiffuse, tAsphalt, tAsphaltN, tPave, tPaveN, tGrass; uniform float time; uniform vec3 fogColor; varying vec4 vM; varying vec3 vW; varying vec2 vU; ${GLSL_NOISE} ${LIGHT_PARS}
+        vec3 lit(vec3 albedo) { vec3 e = lampAt(vec3(vW.x, 0., vW.z), vec3(0., 1., 0.), .1) * 6.; e /= 1. + .2 * max(e.r, max(e.g, e.b)); return albedo * (vec3(.46, .52, .7) + e); }
         // Mirror image, roughened by the surface normal; standing water where the noise is high.
         vec3 wet(float k, vec2 nrm){
           float pud = smoothstep(.52, .7, noise(vW.xz * .17) * .75 + noise(vW.xz * .7) * .25), d = distance(cameraPosition, vW);
@@ -623,7 +625,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     return o;
   };
   layer(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), -20,
-    `c = texture2D(tPave, vW.xz / 2.4).rgb * vec3(.5, .52, .56) * (.65 + .5 * noise(vW.xz * .25)); c += wet(.5, texture2D(tPaveN, vW.xz / 2.4).xy - .5);
+    `c = texture2D(tPave, vW.xz / 2.4).rgb * vec3(.5, .52, .56) * (.8 + .25 * noise(vW.xz * .25)); c = lit(c); c += wet(.5, texture2D(tPaveN, vW.xz / 2.4).xy - .5);
     vec2 beyond = max(abs(vW.xz) - vec2(1440., 900.), 0.); float out1 = smoothstep(0., 60., max(beyond.x, beyond.y));
     if (out1 > 0.) { // streets of the city past the mapped area: lamplit carriageways, lamps and tail lights
       vec2 g = mat2(.966, .259, -.259, .966) * vW.xz, fw = max(fwidth(g), vec2(.01)); vec3 s = vec3(0.);
@@ -636,27 +638,27 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
         float lane = exp(-pow((abs(x) - hw * .45) / max(1., w.x), 2.)), car = step(.72, hash(vec2(floor((q.y + sign(x) * time * 9.) / 14.), id + float(i) * 57.)));
         s += (x > 0. ? vec3(1.1, .1, .05) : vec3(1., .92, .75)) * lane * car * main * .4 * min(1., 2. / max(1., w.x)); }
       c = mix(c, c * .55 + s, out1); }`);
-  layer(flat(map.green).rotateX(-Math.PI / 2), -19, 'float gl = dot(texture2D(tGrass, vW.xz / 2.7).rgb, vec3(.3, .6, .1)); c = gl * vec3(.13, .2, .085) * (.45 + .75 * noise(vW.xz * .3)) * (.7 + .5 * noise(vW.xz * .035));');
+  layer(flat(map.green).rotateX(-Math.PI / 2), -19, 'float gl = dot(texture2D(tGrass, vW.xz / 2.7).rgb, vec3(.3, .6, .1)); c = gl * vec3(.13, .2, .085) * (.45 + .75 * noise(vW.xz * .3)) * (.7 + .5 * noise(vW.xz * .035)); c = lit(c);');
   // the tower's forecourt: rings of pale and dark granite with light set into the joints
   layer(new THREE.CircleGeometry(68, 96).rotateX(-Math.PI / 2).translate(PEARL[0], 0, PEARL[1]), -18.5, `vec2 q = vW.xz - vec2(${PEARL[0].toFixed(1)}, ${PEARL[1].toFixed(1)}); float r = length(q), a = atan(q.y, q.x) / 6.2832, fr = fwidth(r);
     float band = mod(floor(r / 4.), 2.), wedge = mod(floor(a * 36. + .5 * band), 2.); vec3 st = texture2D(tPave, vW.xz / 1.8).rgb;
     c = st * mix(vec3(.95, .9, .86), vec3(.38, .36, .38), mix(band, wedge, .35)) * (.7 + .4 * noise(vW.xz * .4));
-    float jr = abs(fract(r / 4. + .5) - .5) * 4.; c *= mix(.55, 1., smoothstep(.02, .04 + fr, jr));
+    float jr = abs(fract(r / 4. + .5) - .5) * 4.; c = lit(c * mix(.55, 1., smoothstep(.02, .04 + fr, jr)));
     float led = (1. - smoothstep(.05, .09 + fr, abs(mod(r + 4., 16.) - 8.))) * step(.25, fract(a * 72.));
     c += led * mix(vec3(1., .25, .6), vec3(.45, .3, 1.), .5 + .5 * sin(time * .8 - r * .1)) * 1.1; c += wet(.55, texture2D(tPaveN, vW.xz / 1.8).xy - .5);`);
-  layer(strip(map.walks, 0), -18, 'c = texture2D(tPave, vW.zx / 1.6).rgb * vec3(.72, .7, .7) * (.7 + .4 * noise(vW.xz * .5)); c += wet(.45, texture2D(tPaveN, vW.zx / 1.6).xy - .5);');
+  layer(strip(map.walks, 0), -18, 'c = texture2D(tPave, vW.zx / 1.6).rgb * vec3(.72, .7, .7) * (.7 + .4 * noise(vW.xz * .5)); c = lit(c); c += wet(.45, texture2D(tPaveN, vW.zx / 1.6).xy - .5);');
   mirror.renderOrder = -17;
   mirror.frustumCulled = false;
   mirror.layers.set(GROUND_LAYER);
   (mirror.material as THREE.ShaderMaterial).depthTest = false;
   (mirror.material as THREE.ShaderMaterial).depthWrite = false;
   scene.add(mirror);
-  layer(strip(map.roads, 0.5), -16, 'c = vec3(.15, .15, .152) * (.7 + .5 * noise(vW.xz * 6.));'); // kerb
-  layer(strip(map.roads, 0), -15, `c = texture2D(tAsphalt, vW.xz / 4.5).rgb * (.24 + .16 * noise(vW.xz * .12)); c *= 1. - .5 * smoothstep(.55, .8, noise(vW.xz * .17)); c += wet(1.15, texture2D(tAsphaltN, vW.xz / 4.5).xy - .5);`);
+  layer(strip(map.roads, 0.5), -16, 'c = vec3(.15, .15, .152) * (.7 + .5 * noise(vW.xz * 6.)); c = lit(c);'); // kerb
+  layer(strip(map.roads, 0), -15, `c = texture2D(tAsphalt, vW.xz / 4.5).rgb * (.24 + .16 * noise(vW.xz * .12)); c *= 1. - .5 * smoothstep(.55, .8, noise(vW.xz * .17)); c = lit(c); c += wet(1.15, texture2D(tAsphaltN, vW.xz / 4.5).xy - .5);`);
   const lanes = map.roads.filter((r) => r.w >= 7 && !r.k.endsWith('link'));
   layer(strip(lanes, 0), -14, `if (vU.x > 90.) discard; float a = abs(vU.x);
     float dash = step(abs(mod(a, 3.3)), .14) * step(.5, a) * step(fract(vU.y / 9.), .42);
-    float mid = step(a, .1); if (dash + mid < .5) discard; float wear = smoothstep(.2, .5, noise(vW.xz * 5.) * .6 + noise(vW.xz * 23.) * .4); c = mix(vec3(.3), vec3(.34, .24, .05), mid) * mix(.35, 1., wear);`);
+    float mid = step(a, .1); if (dash + mid < .5) discard; float wear = smoothstep(.2, .5, noise(vW.xz * 5.) * .6 + noise(vW.xz * 23.) * .4); c = mix(vec3(.3), vec3(.34, .24, .05), mid) * mix(.35, 1., wear) * .85; c = lit(c);`);
 
   // ---- collision
   const walls = new Walls();
@@ -736,8 +738,8 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   }
 
   const street = buildStreet(map, scene, walls, pointIn);
-  layer(street.zebra, -13.6, 'if (fract(vU.x / .9 + .25) < .5) discard; c = vec3(.4) * mix(.4, 1., smoothstep(.2, .5, noise(vW.xz * 5.) * .6 + noise(vW.xz * 23.) * .4)); c += wet(.4, vec2(0.));');
-  layer(street.stops, -13.6, 'c = vec3(.36) * mix(.45, 1., smoothstep(.2, .5, noise(vW.xz * 7.)));');
+  layer(street.zebra, -13.6, 'if (fract(vU.x / .9 + .25) < .5) discard; c = vec3(.4) * mix(.4, 1., smoothstep(.2, .5, noise(vW.xz * 5.) * .6 + noise(vW.xz * 23.) * .4)); c = lit(c * .85); c += wet(.4, vec2(0.));');
+  layer(street.stops, -13.6, 'c = vec3(.36) * mix(.45, 1., smoothstep(.2, .5, noise(vW.xz * 7.))); c = lit(c * .85);');
 
   // ---- sky
   const sky = new THREE.Mesh(new THREE.SphereGeometry(4500, 32, 16), new THREE.ShaderMaterial({
@@ -799,11 +801,11 @@ function screenAtlas() {
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
-/** Soft additive glow used for lamp pools and headlights. */
+/** A pool of light on the ground: brightens what it falls on instead of veiling it. */
 export function glowMaterial(color: number, strength: number) {
   return new THREE.ShaderMaterial({
-    transparent: false, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { c: { value: new THREE.Color(color).multiplyScalar(strength) } },
+    transparent: false, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor,
+    uniforms: { c: { value: new THREE.Color(color).multiplyScalar(strength * 14) } },
     vertexShader: `varying vec2 u; void main(){ u = uv * 2. - 1.; vec4 p = vec4(position, 1.);
       #ifdef USE_INSTANCING
       p = instanceMatrix * p;

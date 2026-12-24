@@ -4,6 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildCity, FOG, FOG_DENSITY, GROUND_LAYER, show, time } from './city';
+import { bakeLamps, drawCarLamps, lampLit, type CarLamp } from './light';
 import { Graph, segDist, type CityMap, type P2 } from './nav';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
@@ -36,6 +37,7 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(FOG, FOG_DENSITY);
 // Reflections and ambient light come from a photographed night panorama of the Bund.
 sky.mapping = THREE.EquirectangularReflectionMapping;
+{ const d = sky.image.data as unknown as Uint16Array; for (let i = 0; i < d.length; i++) if (d[i] > 0x4200 && d[i] < 0x8000) d[i] = 0x4200; } // cap its lamps at 3 (half floats): mirrored in a windscreen they blew out
 const environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(sky).texture;
 scene.environment = environment;
 scene.environmentIntensity = 0.11;
@@ -63,19 +65,8 @@ resize();
 
 const { walls, street, river } = buildCity(map, scene), { lamps, signals } = street;
 
-// A few real lights follow the street lamps nearest to the player.
-const LIGHTS = 5, lampLights = Array.from({ length: LIGHTS }, () => { const l = new THREE.PointLight(0xffd0a0, 0, 34, 1.7); scene.add(l); return l; });
-function updateLights(x: number, z: number) {
-  const near = lamps.map((l) => ({ l, d: Math.hypot(l[0] - x, l[1] - z) })).filter((q) => q.d < 46).sort((a, b) => a.d - b.d);
-  lampLights.forEach((light, i) => {
-    const q = near[i];
-    if (!q) { light.intensity = 0; return; }
-    light.position.set(q.l[0], 6, q.l[1]);
-    // fade to zero by the distance of the first lamp left out, so nothing pops
-    const edge = near[LIGHTS]?.d ?? 46;
-    light.intensity = 75 * clamp((edge - q.d) / 7, 0, 1);
-  });
-}
+bakeLamps(renderer, lamps, map.buildings);
+lampLit(scene);
 
 // ---- street graph, including the Renmin Road tunnel as a cross-river link
 const graph = new Graph(map.roads, map.bounds);
@@ -105,6 +96,7 @@ const cars: Car[] = [], peds: Ped[] = [];
 
 function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver']) {
   const c: Car = { kind, x, z, h, v: 0, hp: 100, driver, from: -1, to: -1, stuck: 0, off: 0, dodge: 0, pv: 0, ph: h, steer: 0, spin: 0, ...makeCar(kind) };
+  lampLit(c.group);
   scene.add(c.group);
   cars.push(c);
   return c;
@@ -113,6 +105,7 @@ const removeCar = (c: Car) => { scene.remove(c.group); cars.splice(cars.indexOf(
 
 const start = graph.nodes[graph.nearest(-1040, -180, wide)];
 const player = { x: start.x, z: start.z, h: Math.PI / 2, car: null as Car | null, m: makePerson('player'), hp: 100 };
+lampLit(player.m.group);
 scene.add(player.m.group);
 // progress survives a reload
 const SAVE = 'modu-night-ride', saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE) ?? '{}') as { money?: number; done?: number }; } catch { return {}; } })();
@@ -375,11 +368,18 @@ function toggleCar() {
 // ---- delivery missions
 const FOODS = ['生煎馒头', '小笼包', '葱油拌面', '蟹粉豆腐', '排骨年糕', '粢饭团', '鲜肉月饼', '白斩鸡'];
 const mission = { stage: 'pickup' as 'pickup' | 'drop', node: -1, left: 0, total: 0, pay: 0, food: '', street: '', done: Number.isFinite(saved.done) ? saved.done! : 0, dist: new Float64Array() };
-const beacon = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 60, 32, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({
+const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 60, 32, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({
   transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
-  vertexShader: 'varying float y; varying float d; void main(){ y = uv.y; vec4 p = modelViewMatrix * vec4(position, 1.); d = length((modelViewMatrix * vec4(0., 0., 0., 1.)).xyz); gl_Position = projectionMatrix * p; }',
-  fragmentShader: 'varying float y; varying float d; void main(){ gl_FragColor = vec4(vec3(1., .66, .12) * pow(1. - y, 3.) * mix(.1, .55, smoothstep(8., 110., d)), 1.); }', // soft up close, a clear marker from afar
+  vertexShader: 'varying float y, d, f; void main(){ y = uv.y; vec4 p = modelViewMatrix * vec4(position, 1.); d = length((modelViewMatrix * vec4(0., 0., 0., 1.)).xyz); vec3 n = normalMatrix * normal; f = dot(normalize(n.xz), normalize(p.xz)); gl_Position = projectionMatrix * p; }',
+  fragmentShader: 'varying float y, d, f; void main(){ gl_FragColor = vec4(vec3(1., .6, .1) * pow(1. - y, 3.) * pow(abs(f), 3.) * mix(.16, .8, smoothstep(8., 110., d)), 1.); }', // soft-edged and faint up close, a clear marker from afar
 }));
+{ // where to stop: a ring breathing on the road
+  const ring = new THREE.Mesh(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time },
+    vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: 'varying vec2 u; uniform float time; void main(){ float r = length(u) * 7., p = fract(time * .5), w = fwidth(r); float a = smoothstep(.16 + w, .1, abs(r - 6.)) + .5 * (1. - p) * smoothstep(.3 + w, 0., abs(r - 6. * p)) + .1 * smoothstep(6., 0., r); gl_FragColor = vec4(vec3(1., .56, .08) * a * .8, 1.); }' }));
+  ring.renderOrder = -12.8; ring.layers.set(GROUND_LAYER);
+  beacon.add(ring);
+}
 scene.add(beacon);
 function setTarget(stage: 'pickup' | 'drop') {
   // Choose by driving distance, so a trip never turns into an endless detour.
@@ -896,6 +896,19 @@ function step(dt: number) {
 }
 let last = performance.now(), frames = 0, fpsAt = last;
 let slow = 0, held = false;
+/** Headlights, brake lights and sirens near the camera. */
+function carLamps() {
+  const list: CarLamp[] = [];
+  for (const c of cars) {
+    if (c.driver === 'none' || Math.abs(c.x - camera.position.x) > 185 || Math.abs(c.z - camera.position.z) > 185) continue;
+    const L = SPECS[c.kind].len / 2, s = Math.sin(c.h), k = Math.cos(c.h), at = (f: number) => ({ x: c.x + s * f, z: c.z + k * f, h: c.h });
+    const cold = ['ev', 'm3', 'my', 'police'].includes(c.kind), p = c.kind === 'ebike' ? 1 : 1.35;
+    list.push({ ...at(L - 0.3), kind: 0, size: 1, color: cold ? [p * 0.9, p * 0.97, p * 1.1] : [p, p * 0.9, p * 0.7] });
+    list.push({ ...at(-L - 0.9), kind: 1, size: c.brake?.visible ? 5 : 2.6, color: c.brake?.visible ? [1.1, 0.05, 0.025] : [0.3, 0.012, 0.006] });
+    if (c.driver === 'cop' && wanted) { const red = Math.sin(time.value * 14) > 0; list.push({ ...at(0), kind: 1, size: 16, color: red ? [2.4, 0.08, 0.1] : [0.1, 0.3, 2.8] }); }
+  }
+  return list;
+}
 /** Advance and draw one frame, from a fixed `view` (x, y, z, target) if given. */
 function tick(dt: number, view = shot) {
   step(dt);
@@ -903,7 +916,6 @@ function tick(dt: number, view = shot) {
   else if (photo) flyCamera(photo, dt);
   else updateCamera(dt);
   const eye = view || photo ? camera.position : me();
-  updateLights(eye.x, eye.z);
   street.update(eye.x, eye.z, dt);
   river(dt);
   updateHud(dt);
@@ -918,6 +930,7 @@ function tick(dt: number, view = shot) {
       bells: 1 / (1 + (Math.hypot(me().x - CUSTOM_HOUSE[0], me().z - CUSTOM_HOUSE[1]) / 190) ** 2),
     }, dt);
   }
+  drawCarLamps(renderer, camera.position.x, camera.position.z, carLamps());
   composer.render();
   if (photo?.snap) { photo.snap = false; snap(); }
 }

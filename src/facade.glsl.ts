@@ -287,7 +287,6 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
     float ed = min(vE.x, vE.y - vE.x), ew = max(.3, fwidth(vE.x) * .7);
     glow += (fract(seed * 71.) > .5 ? vec3(.7, .85, 1.) : vec3(1., .75, .42)) * (1. - smoothstep(ew * .6, ew, ed)) * min(1., .9 / ew);
   }
-  if (!bund && st < 5.5) glow += wall * vec3(1., .74, .48) * .55 * exp(-vF.y / 5.) * (1. - glassy); // spill from the street lamps
   diffuseColor.rgb = wall;
   glow += wall * flood * 1.65;
 }`;

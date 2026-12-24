@@ -5,7 +5,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { brakeGlow, buildCar, platesFor, wheelGeometry } from './cars';
-import { glowMaterial, GROUND_LAYER } from './city';
+import { GROUND_LAYER } from './city';
+import { lampLit } from './light';
 
 export type CarKind = 'sedan' | 'taxi' | 'suv' | 'police' | 'mpv' | 'ev' | 'm3' | 'my' | 'ebike';
 export const SPECS: Record<CarKind, { top: number; acc: number; turn: number; r: number; len: number; label: string }> = {
@@ -22,7 +23,6 @@ export const SPECS: Record<CarKind, { top: number; acc: number; turn: number; r:
 const TESLA = [0xf0f1f2, 0xf0f1f2, 0x0b0c0f, 0x4c5158, 0x12336e, 0x8c0c18];
 const PAINTS = [0xe4e6e8, 0x101216, 0x6f767e, 0x6a0f1a, 0x14305c, 0xf2f1ec, 0x26332e, 0x8a7f70];
 
-const beamMat = glowMaterial(0xdfe8ff, 0.4);
 const shadowMat = new THREE.ShaderMaterial({
   depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
   vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; vec4 p = vec4(position, 1.); gl_Position = projectionMatrix * modelViewMatrix * p; }',
@@ -92,7 +92,6 @@ export function makeCar(kind: CarKind) {
     group.add(platesFor(kind), (brake = brakeGlow(kind)));
   }
   ground(group, shadowMat, kind === 'ebike' ? 0.75 : 2.5, L + 0.7, 0, -11);
-  ground(group, beamMat, kind === 'ebike' ? 5 : 9, 20, L / 2 + 8, -12);
   if (kind === 'police') {
     const base = new THREE.Mesh(new RoundedBoxGeometry(1.16, 0.05, 0.28, 2, 0.02), new THREE.MeshStandardMaterial({ color: 0x111111 }));
     base.position.set(0, 1.49, -0.3);
@@ -192,6 +191,7 @@ export function makePerson(role: 'player' | 'civilian' | 'officer') {
   mixer.setTime(Math.random() * 3);
   const weight = [1, 0, 0, 0], bone = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n))!;
   ground(g, shadowMat, 0.62, 0.62, 0, -11);
+  lampLit(g);
   if (role === 'player') {
     const helmet = new THREE.Group(), shell = new THREE.Mesh(new THREE.SphereGeometry(0.138, 32, 20, 0, Math.PI * 2, 0, 1.75).scale(0.94, 1.02, 1.12), std(0xffd000, 0.25));
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.008, 8, 36).rotateX(Math.PI / 2).scale(0.94, 1, 1.12), std(0x111111, 0.6));
