@@ -4,7 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildCity, FOG, FOG_DENSITY, GROUND_LAYER, show, time } from './city';
-import { bakeLamps, drawCarLamps, lampLit, type CarLamp } from './light';
+import { bakeLamps, drawCarLamps, lampLit, lampShadows, type CarLamp } from './light';
 import { Graph, segDist, type CityMap, type P2 } from './nav';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { setCarEnvironment } from './cars';
@@ -67,6 +67,7 @@ const { walls, street, river } = buildCity(map, scene), { lamps, signals } = str
 
 bakeLamps(renderer, lamps, map.buildings);
 lampLit(scene);
+const shadows = lampShadows(scene, lamps, street.trunks);
 
 // ---- street graph, including the Renmin Road tunnel as a cross-river link
 const graph = new Graph(map.roads, map.bounds);
@@ -930,6 +931,10 @@ function tick(dt: number, view = shot) {
       bells: 1 / (1 + (Math.hypot(me().x - CUSTOM_HOUSE[0], me().z - CUSTOM_HOUSE[1]) / 190) ** 2),
     }, dt);
   }
+  if (!player.car) shadows.add(player.x, player.z, 1.75, 0.34, true);
+  else if (player.car.kind === 'ebike') shadows.add(player.x, player.z, 1.5, 0.5, true);
+  for (const p of [...peds, ...officers.filter((o) => o.out)]) if (Math.abs(p.x - camera.position.x) + Math.abs(p.z - camera.position.z) < 90) shadows.add(p.x, p.z, 1.72, 0.32, true);
+  shadows.done();
   drawCarLamps(renderer, camera.position.x, camera.position.z, carLamps());
   composer.render();
   if (photo?.snap) { photo.snap = false; snap(); }

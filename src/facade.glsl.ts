@@ -88,7 +88,7 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
     if (pick < .26) { float bush = texture2D(tPlaster, vF / 1.1).g; diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.022, .036, .018), vec3(.06, .085, .035), clamp(bush * bush * 5., 0., 1.)), in9 * low); glow += in9 * vec3(1., .75, .4) * .12 * exp(-abs(max(abs(q9.x), abs(q9.y)) - 4.4) * 3.); }
     else if (pick > .9) { vec2 pn2 = abs(q9); float sk = step(pn2.x, 3.) * step(pn2.y, 1.6), fr = step(.93, fract(q9.x / 1.)) + step(1.5, pn2.y); glow += sk * (1. - min(fr, 1.)) * vec3(1., .82, .58) * .55; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.3), sk); }
   }
-  glow += diffuseColor.rgb * vec3(.30, .25, .30); // skyglow; roofs are never pitch black downtown
+  diffuseColor.rgb *= .62; glow += diffuseColor.rgb * vec3(.34, .24, .22); // skyglow; roofs are never pitch black downtown
 } else {
   bool curtain = st == 2. || st == 5., bund = st == 3. || st == 6., stoneOnly = st > 5.5;
   bool mall = st == 2. && look < -.5 && H < 52. && fract(seed * 97.) < .5; // shopping centres: wide bays, every floor trading

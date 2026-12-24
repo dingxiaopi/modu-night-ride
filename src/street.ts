@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { glowMaterial, GROUND_LAYER, tex, time } from './city';
+import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
 import { segDist, type CityMap, type P2, type Walls, type Way } from './nav';
 
 export interface Signal { x: number; z: number; ux: number; uz: number; half: number; phase: number }
@@ -17,7 +18,7 @@ export interface Crossing { x: number; z: number; ux: number; uz: number; half: 
 export const walkLeft = (c: Crossing) => { const u = (time.value / CYCLE + c.phase) % 1; return u < 0.47 ? 0 : (1 - u) * CYCLE; };
 
 export interface Street {
-  lamps: P2[]; signals: Signal[]; crossings: Crossing[];
+  lamps: P2[]; trunks: P2[]; signals: Signal[]; crossings: Crossing[];
   /** Spots along the balustrade where people stop to look at the river; `h` faces the water. */
   views: { x: number; z: number; h: number }[]; zebra: THREE.BufferGeometry; stops: THREE.BufferGeometry;
   /** Per-frame detail switching and toppling props. */
@@ -65,6 +66,14 @@ const leafTexture = () => canvas(512, 512, (g) => {
     g.restore();
   }
 });
+/** Cast-iron grating round a tree, in a granite frame. */
+const pitMaterial = () => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: LIGHT_UNIFORMS,
+  vertexShader: 'varying vec2 q; varying vec3 w; void main(){ q = position.xz; vec4 p = instanceMatrix * vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+  fragmentShader: `varying vec2 q; varying vec3 w; ${LIGHT_PARS}
+    void main(){ vec2 a = abs(q); float m = max(a.x, a.y), r = length(q), f = fwidth(r) + .004; vec3 c = vec3(.028, .027, .026);
+      float slot = smoothstep(.012 - f, .012 + f, abs(fract(r * 14.) - .5) / 14.) , rib = step(abs(fract(atan(q.y, q.x) * 16. / 6.2832) - .5) * r, .03); c = mix(c, vec3(.006), slot * (1. - rib) * smoothstep(.06, .02, f));
+      c = mix(c, vec3(.012, .01, .007), smoothstep(.3 + f, .3 - f, r)); c = mix(c, vec3(.1, .098, .092), step(.455, m));
+      gl_FragColor = vec4(c * (vec3(.46, .52, .7) + lampAt(vec3(w.x, 0., w.z), vec3(0., 1., 0.), .1) * 3.5), 1.); }` });
 const LIMBS = [[1.9, 6.5, 0.5], [-1.5, 6.8, 1.4], [-0.6, 6.4, -1.9], [1.0, 7.4, -1.1], [0.3, 8.0, 0.8], [-1.9, 7.2, -0.5]].map(([x, y, z]) => V(x, y, z));
 function crown(cards: number, size: number) {
   const out: THREE.BufferGeometry[] = [];
@@ -396,7 +405,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   };
   place(trees, trunk(), bark, { d1: 420 });
   place(trees, crown(190, 1.15), leaves, { far: crown(48, 2.1), d0: 50 });
-  place(trees, new THREE.CircleGeometry(0.75, 4, Math.PI / 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0b0a08, depthTest: false, depthWrite: false }), { ground: -12.5, d1: 160 });
+  place(trees, new THREE.CircleGeometry(0.75, 4, Math.PI / 4).rotateX(-Math.PI / 2), pitMaterial(), { ground: -12.5, d1: 160 });
   place(planters, planter(), parts, { d1: 200, dry: true });
   place(benches, bench(), parts, { d1: 160, dry: true });
   place(benches, box(0.34, 0.03, 1.2, 0, 0.36, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.3, 0.7) }), { d1: 160 });
@@ -474,7 +483,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   buildBridges(map.elevated.filter((w) => !beside(w)), scene, (x, z) => !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.6), place);
 
   return {
-    lamps, signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),
+    lamps, trunks: trees.map((t): P2 => [t.x, t.z]), signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),
     update(x, z, dt) {
       for (const b of blocks) { const d = Math.hypot(b.x - x, b.z - z) - 60, near = d < b.d0 && d < b.d1; if (b.near) b.near.visible = near; if (b.far) b.far.visible = !near && d < b.d1; }
       for (let i = falling.length - 1; i >= 0; i--) {

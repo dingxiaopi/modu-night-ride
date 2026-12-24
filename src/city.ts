@@ -604,7 +604,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
         tAsphalt: { value: tex('asphalt_02_diff') }, tAsphaltN: { value: tex('asphalt_02_nor_gl', false) }, tPave: { value: tex('granite_tile_03_diff') }, tPaveN: { value: tex('granite_tile_03_nor_gl', false) }, tGrass: { value: tex('leafy_grass_diff') } },
       vertexShader: GLSL_VERT.replace('MIRROR', 'inverse(mat4(1.,0.,0.,0., 0.,0.,-1.,0., 0.,1.,0.,0., 0.,0.,0.,1.)) * w'),
       fragmentShader: `uniform sampler2D tDiffuse, tAsphalt, tAsphaltN, tPave, tPaveN, tGrass; uniform float time; uniform vec3 fogColor; varying vec4 vM; varying vec3 vW; varying vec2 vU; ${GLSL_NOISE} ${LIGHT_PARS}
-        vec3 lit(vec3 albedo) { vec3 e = lampAt(vec3(vW.x, 0., vW.z), vec3(0., 1., 0.), .1) * 6.; e /= 1. + .2 * max(e.r, max(e.g, e.b)); return albedo * (vec3(.46, .52, .7) + e); }
+        vec3 lit(vec3 albedo) { vec3 e = lampAt(vec3(vW.x, 0., vW.z), vec3(0., 1., 0.), .1) * 6.5; e /= 1. + .28 * max(e.r, max(e.g, e.b)); return min(albedo * (vec3(.46, .52, .7) + e), vec3(.85)); }
         // Mirror image, roughened by the surface normal; standing water where the noise is high.
         vec3 wet(float k, vec2 nrm){
           float pud = smoothstep(.52, .7, noise(vW.xz * .17) * .75 + noise(vW.xz * .7) * .25), d = distance(cameraPosition, vW);
@@ -653,7 +653,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   (mirror.material as THREE.ShaderMaterial).depthTest = false;
   (mirror.material as THREE.ShaderMaterial).depthWrite = false;
   scene.add(mirror);
-  layer(strip(map.roads, 0.5), -16, 'c = vec3(.15, .15, .152) * (.7 + .5 * noise(vW.xz * 6.)); c = lit(c);'); // kerb
+  layer(strip(map.roads, 0.5), -16, 'float jw = fwidth(vU.y); c = texture2D(tPave, vW.xz / 1.1).rgb * vec3(.52, .53, .55) * (.85 + .3 * hash(vec2(floor(vU.y / 1.2), 7.))); c *= 1. - .6 * smoothstep(.015 + jw, .005, abs(fract(vU.y / 1.2) - .5) * 1.2) * smoothstep(.3, .05, jw); c = lit(c);'); // kerb
   layer(strip(map.roads, 0), -15, `c = texture2D(tAsphalt, vW.xz / 4.5).rgb * (.24 + .16 * noise(vW.xz * .12)); c *= 1. - .5 * smoothstep(.55, .8, noise(vW.xz * .17)); c = lit(c); c += wet(1.15, texture2D(tAsphaltN, vW.xz / 4.5).xy - .5);`);
   const lanes = map.roads.filter((r) => r.w >= 7 && !r.k.endsWith('link'));
   layer(strip(lanes, 0), -14, `if (vU.x > 90.) discard; float a = abs(vU.x);
