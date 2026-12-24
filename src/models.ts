@@ -38,7 +38,13 @@ function ground(g: THREE.Group, mat: THREE.Material, w: number, l: number, z: nu
 // ---- delivery scooter
 const std = (color: number, roughness: number, metalness = 0) => new THREE.MeshPhysicalMaterial({ color, roughness, metalness, clearcoat: roughness < 0.4 ? 1 : 0, clearcoatRoughness: 0.1 });
 let scooterParts: [THREE.BufferGeometry, THREE.Material][] | null = null;
-function scooter() {
+/** Paint, and the delivery box's colour if there is one. The first is the player's; the rest ride in the traffic. */
+export const LIVERIES: { paint: number; box: number | null }[] = [
+  { paint: 0xffd000, box: 0xffd000 }, { paint: 0x1f8fe0, box: 0x1784d8 }, { paint: 0xe9ebee, box: null }, { paint: 0xffd000, box: 0xffd000 },
+  { paint: 0x9c1c24, box: null }, { paint: 0x1f8fe0, box: 0x1784d8 }, { paint: 0x2f5a4a, box: null }, { paint: 0x23262c, box: null },
+];
+const liveryPaint = new Map<string, THREE.Material>();
+function scooter(livery = 0) {
   if (!scooterParts) {
     const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
     const tube = (pts: THREE.Vector3[], r: number) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, r, 8);
@@ -63,7 +69,6 @@ function scooter() {
         new RoundedBoxGeometry(0.24, 0.13, 0.09, 3, 0.03).translate(0, 1.04, 0.47), tube([v(-0.36, 1.06, 0.3), v(-0.24, 1.05, 0.36), v(0, 1.02, 0.42), v(0.24, 1.05, 0.36), v(0.36, 1.06, 0.3)], 0.017),
         ...[-1, 1].map((x) => new THREE.CapsuleGeometry(0.021, 0.1, 4, 10).rotateZ(Math.PI / 2).translate(x * 0.33, 1.06, 0.31)),
         ...[-1, 1].map((x) => new THREE.SphereGeometry(0.06, 14, 10).scale(1, 0.7, 0.35).translate(x * 0.33, 1.27, 0.38)), ...[-1, 1].map((x) => tube([v(x * 0.27, 1.06, 0.36), v(x * 0.3, 1.18, 0.38), v(x * 0.33, 1.25, 0.39)], 0.006)),
-        new RoundedBoxGeometry(0.56, 0.05, 0.52, 2, 0.02).translate(0, 1.37, -0.76),
       ]), black],
       [merge([tube([v(0, 1.0, 0.44), v(0, 0.6, 0.55), v(0, 0.48, 0.6)], 0.025), ...[-1, 1].map((x) => tube([v(x * 0.075, 0.5, 0.6), v(x * 0.08, 0.235, 0.67)], 0.02)),
         ...[-1, 1].map((x) => tube([v(x * 0.1, 0.55, -0.5), v(x * 0.1, 0.235, -0.6)], 0.022)), tube([v(-0.2, 0.86, -0.55), v(-0.2, 0.86, -0.98), v(0.2, 0.86, -0.98), v(0.2, 0.86, -0.55)], 0.011)]), metal],
@@ -72,18 +77,28 @@ function scooter() {
       [new THREE.SphereGeometry(0.055, 14, 10).scale(1.3, 0.8, 0.5).translate(0, 0.92, 0.565), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 3.6) })],
       [new RoundedBoxGeometry(0.2, 0.05, 0.03, 2, 0.01).translate(0, 0.64, -0.83), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.08, 0.04) })],
       [new THREE.BoxGeometry(0.56, 0.045, 0.52).translate(0, 1.0, -0.76), new THREE.MeshStandardMaterial({ color: 0xcccccc, emissive: 0x777777, roughness: 0.3 })],
+      [new RoundedBoxGeometry(0.56, 0.05, 0.52, 2, 0.02).translate(0, 1.37, -0.76), black],
     ];
   }
   const g = new THREE.Group();
-  for (const [geo, mat] of scooterParts) g.add(new THREE.Mesh(geo, mat));
+  const { paint, box } = LIVERIES[livery % LIVERIES.length], dye = (color: number, rough: number) => {
+    const key = `${color}/${rough}`;
+    if (!liveryPaint.has(key)) liveryPaint.set(key, std(color, rough));
+    return liveryPaint.get(key)!;
+  };
+  scooterParts.forEach(([geo, mat], i) => {
+    if (box === null && (i === 3 || i > 6)) return; // no box, no band, no lid
+    const own = livery === 0 ? mat : i === 0 ? dye(paint, 0.3) : i === 3 ? dye(box!, 0.75) : mat;
+    g.add(new THREE.Mesh(geo, own));
+  });
   return g;
 }
 
-export function makeCar(kind: CarKind) {
+export function makeCar(kind: CarKind, livery = 0) {
   const group = new THREE.Group(), L = SPECS[kind].len;
   group.rotation.order = 'YXZ';
   let siren: THREE.Mesh[] = [], wheels: THREE.Object3D[] = [], brake: THREE.Object3D | null = null;
-  if (kind === 'ebike') group.add(scooter());
+  if (kind === 'ebike') group.add(scooter(livery));
   else {
     const PAINTS_ = kind === 'm3' || kind === 'my' ? TESLA : PAINTS;
     const car = buildCar(kind, kind === 'taxi' ? 0x0f9a94 : kind === 'police' ? 0xf0f0f0 : PAINTS_[Math.floor(Math.random() * PAINTS_.length)]);
@@ -169,10 +184,10 @@ function reach(upper: THREE.Object3D, fore: THREE.Object3D, hand: THREE.Object3D
 
 let next = 0;
 const dyed = new Map<string, THREE.MeshStandardMaterial>();
-export function makePerson(role: 'player' | 'civilian' | 'officer') {
+export function makePerson(role: 'player' | 'civilian' | 'officer' | 'rider', helmetColor = 0xffd000) {
   const name = role === 'player' ? RIDER : role === 'officer' ? OFFICER : CIVILIANS[next++ % CIVILIANS.length], g = new THREE.Group(), model = cloneSkinned(avatars.get(name)!);
   g.add(model);
-  if (role === 'civilian') { // vary clothing tone and height so repeats don't read as clones
+  if (role === 'civilian' || role === 'rider') { // vary clothing tone and height so repeats don't read as clones
     const tint = TINTS[Math.floor(Math.random() * TINTS.length)];
     model.scale.multiplyScalar(0.95 + Math.random() * 0.08);
     if (tint !== 0xffffff) model.traverse((o) => {
@@ -192,8 +207,8 @@ export function makePerson(role: 'player' | 'civilian' | 'officer') {
   const weight = [1, 0, 0, 0], bone = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n))!;
   ground(g, shadowMat, 0.62, 0.62, 0, -11);
   lampLit(g);
-  if (role === 'player') {
-    const helmet = new THREE.Group(), shell = new THREE.Mesh(new THREE.SphereGeometry(0.138, 32, 20, 0, Math.PI * 2, 0, 1.75).scale(0.94, 1.02, 1.12), std(0xffd000, 0.25));
+  if (role === 'player' || role === 'rider') {
+    const helmet = new THREE.Group(), shell = new THREE.Mesh(new THREE.SphereGeometry(0.138, 32, 20, 0, Math.PI * 2, 0, 1.75).scale(0.94, 1.02, 1.12), std(helmetColor, 0.25));
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.008, 8, 36).rotateX(Math.PI / 2).scale(0.94, 1, 1.12), std(0x111111, 0.6));
     rim.position.y = -0.022;
     const visor = new THREE.Mesh(new THREE.SphereGeometry(0.142, 24, 10, 0.55, 2.05, 1.35, 0.35).scale(0.96, 1, 1.2), std(0x111418, 0.15));

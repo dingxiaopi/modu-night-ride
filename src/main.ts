@@ -12,7 +12,7 @@ import { signalState, walkLeft, type Crossing } from './street';
 import { goodwill, isSoupy, KINDS, PARTS, partsFrom, pickFood, review, terms, type Offer, type OrderKind, type Part } from './orders';
 import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
-import { loadPeople, makeCar, makePerson, SPECS, type CarKind } from './models';
+import { LIVERIES, loadPeople, makeCar, makePerson, SPECS, type CarKind } from './models';
 import './style.css';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -91,20 +91,22 @@ const wide = (n: { e: { w: number; tunnel: boolean }[] }, i: number) => usable(n
 interface Car {
   kind: CarKind; x: number; z: number; h: number; v: number; hp: number; driver: 'none' | 'ai' | 'cop' | 'player';
   group: THREE.Group; siren: THREE.Mesh[]; brake: THREE.Object3D | null; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number; dodge: number;
+  mate: ReturnType<typeof makePerson> | null; // whoever rides this scooter in the traffic
 }
 /** Where a pedestrian is heading: vertex `i` of `way`, walked in direction `dir`, `side` metres off the line. */
 interface Route { way: P2[]; i: number; dir: number; side: number }
 interface Ped extends Route { jam: number; x: number; z: number; h: number; speed: number; panic: number; down: number; cross: { c: Crossing; sign: number; l: number; go: boolean; wait: number; then: Route } | null; phase: number; tourist: boolean; still: number | null; m: ReturnType<typeof makePerson> }
 const cars: Car[] = [], peds: Ped[] = [];
 
-function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver']) {
-  const c: Car = { kind, x, z, h, v: 0, hp: 100, driver, from: -1, to: -1, stuck: 0, off: 0, dodge: 0, pv: 0, ph: h, steer: 0, spin: 0, ...makeCar(kind) };
+function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver'], livery = 0) {
+  const c: Car = { kind, x, z, h, v: 0, hp: 100, driver, from: -1, to: -1, stuck: 0, off: 0, dodge: 0, pv: 0, ph: h, steer: 0, spin: 0, mate: null, ...makeCar(kind, livery) };
+  if (kind === 'ebike' && driver === 'ai') { c.mate = makePerson('rider', LIVERIES[livery % LIVERIES.length].box ?? 0xe9ebee); scene.add(c.mate.group); c.mate.ride(0.2); }
   lampLit(c.group);
   scene.add(c.group);
   cars.push(c);
   return c;
 }
-const removeCar = (c: Car) => { scene.remove(c.group); cars.splice(cars.indexOf(c), 1); };
+const removeCar = (c: Car) => { scene.remove(c.group); if (c.mate) scene.remove(c.mate.group); cars.splice(cars.indexOf(c), 1); };
 
 const start = graph.nodes[graph.nearest(-1040, -180, wide)];
 const player = { x: start.x, z: start.z, h: Math.PI / 2, car: null as Car | null, m: makePerson('player'), hp: 100 };
@@ -136,15 +138,20 @@ function placeOnRoad(c: Car, i: number) {
   if (!out.length) return false;
   const e = out[Math.floor(Math.random() * out.length)], t = graph.nodes[e.to];
   if (cars.some((o) => o !== c && Math.hypot(o.x - n.x, o.z - n.z) < 9)) return false;
-  Object.assign(c, { x: n.x, z: n.z, h: Math.atan2(t.x - n.x, t.z - n.z), v: 6, from: i, to: e.to, stuck: 0, dodge: 0, off: laneOffset(e.w) });
+  Object.assign(c, { x: n.x, z: n.z, h: Math.atan2(t.x - n.x, t.z - n.z), v: 6, from: i, to: e.to, stuck: 0, dodge: 0, off: laneOffset(e.w, c.kind) });
   return true;
 }
-const laneOffset = (w: number) => (w < 6 ? 0.8 : w / 4);
+/** Cars take the middle of their half of the road, scooters hug the kerb. */
+const laneOffset = (w: number, kind: CarKind) => (kind === 'ebike' ? Math.max(1, w / 2 - 0.75) : w < 6 ? 0.8 : w / 4);
 
-const TRAFFIC = 42, PEDS = 46;
+const TRAFFIC = 42, SCOOTERS = 12, PEDS = 46;
 for (let i = 0; i < TRAFFIC; i++) {
   const c = spawnCar((['taxi', 'taxi', 'sedan', 'sedan', 'suv', 'ev', 'mpv', 'suv', 'm3', 'my', 'my'] as const)[i % 11], 0, 0, 0, 'ai');
   for (let k = 0; k < 20; k++) { const n = nodeNear(15, 380); if (n >= 0 && placeOnRoad(c, n)) break; }
+}
+for (let i = 0; i < SCOOTERS; i++) {
+  const c = spawnCar('ebike', 0, 0, 0, 'ai', i + 1);
+  for (let k = 0; k < 20; k++) { const n = nodeNear(15, 260); if (n >= 0 && placeOnRoad(c, n)) break; }
 }
 spawnCar('ebike', start.x + 1.5, start.z + 2, 0.3, 'none');
 
@@ -549,7 +556,7 @@ function driveAI(c: Car, dt: number) {
     const opts = all.filter((e) => e.w >= 6);
     const e = (opts.length ? opts : all)[Math.floor(Math.random() * (opts.length || all.length))];
     if (!e) { c.stuck = 99; return; }
-    c.from = c.to; c.to = e.to; c.off = laneOffset(e.w);
+    c.from = c.to; c.to = e.to; c.off = laneOffset(e.w, c.kind);
     a = b; b = graph.nodes[c.to];
     len = Math.hypot(b.x - a.x, b.z - a.z) || 1; ux = (b.x - a.x) / len; uz = (b.z - a.z) / len;
     along = (c.x - a.x) * ux + (c.z - a.z) * uz;
@@ -566,7 +573,7 @@ function driveAI(c: Car, dt: number) {
   }
   c.dodge += clamp(out - c.dodge, -3.2 * dt, 1.6 * dt);
   const lane = c.off + c.dodge, steer = steerTo(c, a.x + ux * t - uz * lane, a.z + uz * t + ux * lane);
-  let want = 13 * (1 - 0.6 * Math.abs(steer));
+  let want = (c.kind === 'ebike' ? 7.2 : 13) * (1 - 0.6 * Math.abs(steer));
   const fx = Math.sin(c.h), fz = Math.cos(c.h);
   const block = (x: number, z: number, wide: number) => {
     const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz;
@@ -608,6 +615,12 @@ function driveCop(c: Car, dt: number) {
   moveCar(c, clamp(want - c.v, 0, 1), steer, c.v > want + 3, dt);
 }
 
+/** Knocked off: the rider lies in the road for a while and the scooter stays where it stopped. */
+function throwRider(c: Car) {
+  c.driver = 'none';
+  const p = peds.filter((q) => !q.tourist && !q.down).reduce<Ped | null>((a, b) => (a && distMe(a) > distMe(b) ? a : b), null);
+  if (p) { placePed(p, 0, 400); Object.assign(p, { x: c.x + Math.cos(c.h) * 1.3, z: c.z - Math.sin(c.h) * 1.3, h: c.h, down: 5, still: null, cross: null }); }
+}
 function collideCars() {
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
     const a = cars[i], b = cars[j];
@@ -623,7 +636,7 @@ function collideCars() {
       if (rel <= 0) continue;
       a.v -= (Math.sin(a.h) * nx + Math.cos(a.h) * nz) * rel * 0.6;
       b.v += (Math.sin(b.h) * nx + Math.cos(b.h) * nz) * rel * 0.6;
-      if (rel > 6) { a.hp -= rel * 0.6; b.hp -= rel * 0.6; }
+      if (rel > 6) { a.hp -= rel * 0.6; b.hp -= rel * 0.6; if (a.driver === 'ai' && a.mate) throwRider(a); if (b.driver === 'ai' && b.mate) throwRider(b); }
       if (player.car && (a === player.car || b === player.car) && rel > 7) {
         const other = a === player.car ? b : a;
         const mine = a === player.car ? va : -vb; // only blame the player for their own momentum
@@ -953,7 +966,10 @@ function step(dt: number) {
   if (photo || shopOpen) { /* the job, the police and the rider wait */ }
   else if (playing) { updatePlayer(dt); updatePortals(); updateMission(dt); updatePolice(dt); }
   else player.m.move(0, dt), player.m.group.position.set(player.x, 0, player.z), player.m.group.rotation.set(0, player.h, 0);
-  for (const c of cars) if (c.driver === 'ai') driveAI(c, dt); else if (c.driver === 'none') moveCar(c, 0, 0, true, dt);
+  for (const c of cars) if (c.driver === 'ai') driveAI(c, dt); else if (c.driver === 'none') {
+    moveCar(c, 0, 0, true, dt);
+    if (c.mate && distMe(c) > 170) { const n = nodeNear(120, 260); if (n >= 0 && placeOnRoad(c, n)) { c.driver = 'ai'; c.hp = 100; } } // out of sight, back to work
+  }
   collideCars();
   if (ridden && ridden === player.car && health - ridden.hp > 1.5) { sound?.crash(health - ridden.hp); spill((health - ridden.hp) * 2.2); shake = Math.min(0.35, shake + (health - ridden.hp) * 0.018); }
   for (const p of peds) updatePed(p, dt);
@@ -968,6 +984,12 @@ function step(dt: number) {
     c.group.rotation.set(c.group.rotation.x + ((bike ? 0 : -acc * 0.0028) - c.group.rotation.x) * k, c.h, c.group.rotation.z + (roll - c.group.rotation.z) * k);
     if (c.brake) c.brake.visible = c.driver !== 'none' && (acc < -2.5 || Math.abs(c.v) < 0.4);
     c.wheels.forEach((w, i) => { w.rotation.y = i < 2 ? c.steer : 0; w.children[0].rotation.x = c.spin; });
+    if (c.mate) {
+      const g = c.mate.group;
+      const d = distMe(c), far = d > 150 && !shot; // a dot by then: the headlamp glow is all that shows
+      g.visible = c.driver === 'ai' && !far; c.group.visible = !far || c.driver !== 'ai';
+      if (g.visible) { g.rotation.copy(c.group.rotation); g.position.set(c.x - Math.sin(c.h) * 0.27, 0.27, c.z - Math.cos(c.h) * 0.27); if (d < 70) c.mate.ride(dt); }
+    }
     c.siren.forEach((m, i) => (m.material as THREE.MeshBasicMaterial).color.setHex(i ? 0x1040ff : 0xff1020).multiplyScalar(wanted && Math.sin(time.value * 14 + i * Math.PI) > 0 ? 5 : 0.3));
   }
 }
@@ -1010,6 +1032,7 @@ function tick(dt: number, view = shot) {
   if (!player.car) shadows.add(player.x, player.z, 1.75, 0.34, true);
   else if (player.car.kind === 'ebike') shadows.add(player.x, player.z, 1.5, 0.5, true);
   for (const p of [...peds, ...officers.filter((o) => o.out)]) if (Math.abs(p.x - camera.position.x) + Math.abs(p.z - camera.position.z) < 90) shadows.add(p.x, p.z, 1.72, 0.32, true);
+  for (const c of cars) if (c.mate && c.driver === 'ai' && Math.abs(c.x - camera.position.x) + Math.abs(c.z - camera.position.z) < 90) shadows.add(c.x, c.z, 1.5, 0.5, true);
   shadows.done();
   drawCarLamps(renderer, camera.position.x, camera.position.z, carLamps());
   composer.render();
