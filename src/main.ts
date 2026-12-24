@@ -232,6 +232,13 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat || !playing) return;
   audio();
+  if (e.code === 'KeyP') { togglePhoto(); return; }
+  if (photo) { // the camera has the keys now
+    keys.add(e.code);
+    if (e.code === 'Enter') photo.snap = true;
+    if (e.code === 'Escape') togglePhoto();
+    if (e.code !== 'KeyL' && e.code !== 'KeyN') return;
+  }
   keys.add(e.code);
   if (e.code === 'KeyE' || e.code === 'KeyF') toggleCar();
   if (e.code === 'KeyH') horn();
@@ -247,6 +254,7 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 addEventListener('mousemove', (e) => {
   if (!playing || (document.pointerLockElement !== renderer.domElement && !e.buttons)) return;
+  if (photo) { photo.yaw -= e.movementX * 0.0018; photo.pitch = clamp(photo.pitch - e.movementY * 0.0018, -1.5, 1.5); return; }
   yaw -= e.movementX * 0.0026;
   pitch = clamp(pitch + e.movementY * 0.002, -0.35, 1.2);
   lastLook = time.value;
@@ -254,6 +262,47 @@ addEventListener('mousemove', (e) => {
 renderer.domElement.addEventListener('click', () => { if (playing) void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {}); });
 $('start').addEventListener('click', () => { playing = true; $('intro').remove(); audio(); say('去黄色光柱处取餐。附近有一辆电瓶车，按 E 骑上'); });
 const down = (...c: string[]) => c.some((k) => keys.has(k));
+
+// ---- photo mode: the job and the police wait while a free camera flies about
+let photo: { x: number; y: number; z: number; yaw: number; pitch: number; fov: number; snap: boolean } | null = null;
+function togglePhoto() {
+  if (!photo && wanted) { say('被通缉时没空拍照', 2); return; }
+  keys.clear();
+  if (photo) { photo = null; camera.fov = 62; camera.updateProjectionMatrix(); }
+  else {
+    const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+    photo = { x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw: e.y, pitch: e.x, fov: 50, snap: false };
+    if (player.car) player.car.v = 0;
+  }
+  document.body.classList.toggle('photo', !!photo);
+  beacon.visible = !photo;
+}
+function flyCamera(p: NonNullable<typeof photo>, dt: number) {
+  const f = +down('KeyW', 'ArrowUp') - +down('KeyS', 'ArrowDown'), s = +down('KeyD', 'ArrowRight') - +down('KeyA', 'ArrowLeft'), u = +down('KeyE', 'Space') - +down('KeyQ');
+  const sp = (down('ShiftLeft', 'ShiftRight') ? 90 : 14) * dt, c = Math.cos(p.pitch);
+  p.x = clamp(p.x + (-Math.sin(p.yaw) * c * f + Math.cos(p.yaw) * s) * sp, map.bounds.minX, map.bounds.maxX);
+  p.z = clamp(p.z + (-Math.cos(p.yaw) * c * f - Math.sin(p.yaw) * s) * sp, map.bounds.minZ, map.bounds.maxZ);
+  p.y = clamp(p.y + (Math.sin(p.pitch) * f + u) * sp, 0.4, 700);
+  camera.position.set(p.x, p.y, p.z); camera.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
+  if (Math.abs(camera.fov - p.fov) > 0.01) { camera.fov = p.fov; camera.updateProjectionMatrix(); }
+}
+addEventListener('wheel', (e) => { if (photo) photo.fov = clamp(photo.fov * Math.exp(e.deltaY * 0.001), 12, 90); }, { passive: true });
+/** Save the frame just drawn. The map licence asks for the credit to stay on the picture. */
+function snap() {
+  const src = renderer.domElement, c = document.createElement('canvas'), g = c.getContext('2d')!;
+  c.width = src.width; c.height = src.height; g.drawImage(src, 0, 0);
+  const k = c.height / 900, d = new Date(), two = (n: number) => String(n).padStart(2, '0');
+  g.fillStyle = '#fffc'; g.shadowColor = '#000'; g.shadowBlur = 5 * k;
+  g.font = `600 ${22 * k}px "PingFang SC", "Microsoft YaHei", sans-serif`; g.fillText('魔都夜行', 26 * k, c.height - 24 * k);
+  g.font = `${11 * k}px "PingFang SC", "Microsoft YaHei", sans-serif`; g.textAlign = 'right'; g.fillText($('credit').textContent!, c.width - 26 * k, c.height - 24 * k);
+  c.toBlob((b) => {
+    if (!b) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+    a.download = `魔都夜行-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.jpg`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, 'image/jpeg', 0.94);
+  document.body.classList.remove('flash'); void document.body.offsetWidth; document.body.classList.add('flash');
+}
 
 // ---- sound
 let sound: ReturnType<typeof createSound> | null = null;
@@ -577,7 +626,7 @@ function updatePed(p: Ped, dt: number) {
   if (distMe(p) < 70 || (p.phase = -p.phase) > 0) p.m.move(sp, distMe(p) < 70 ? dt : dt * 2);
   p.m.group.rotation.set(0, p.h, 0);
   p.m.group.position.set(p.x, 0, p.z);
-  p.m.group.visible = !!shot || distMe(p) < 150;
+  p.m.group.visible = !!shot || !!photo || distMe(p) < 150;
 }
 
 // ---- officers on foot
@@ -824,7 +873,8 @@ const shot = params.get('cam')?.split(',').map(Number); // ?cam=x,y,z,tx,ty,tz f
 function step(dt: number) {
   time.value += dt;
   const ridden = player.car, health = ridden?.hp ?? 0;
-  if (playing) { updatePlayer(dt); updatePortals(); updateMission(dt); updatePolice(dt); }
+  if (photo) { /* the job, the police and the rider wait */ }
+  else if (playing) { updatePlayer(dt); updatePortals(); updateMission(dt); updatePolice(dt); }
   else player.m.move(0, dt), player.m.group.position.set(player.x, 0, player.z), player.m.group.rotation.set(0, player.h, 0);
   for (const c of cars) if (c.driver === 'ai') driveAI(c, dt); else if (c.driver === 'none') moveCar(c, 0, 0, true, dt);
   collideCars();
@@ -851,9 +901,11 @@ function frame(now: number) {
   last = now;
   step(dt);
   if (shot) { camera.position.set(shot[0], shot[1], shot[2]); camera.lookAt(shot[3], shot[4], shot[5]); }
+  else if (photo) flyCamera(photo, dt);
   else updateCamera(dt);
-  updateLights(shot ? camera.position.x : me().x, shot ? camera.position.z : me().z);
-  street.update(shot ? camera.position.x : me().x, shot ? camera.position.z : me().z, dt);
+  const eye = shot || photo ? camera.position : me();
+  updateLights(eye.x, eye.z);
+  street.update(eye.x, eye.z, dt);
   river(dt);
   updateHud(dt);
   updateShow(dt);
@@ -868,6 +920,7 @@ function frame(now: number) {
     }, dt);
   }
   composer.render();
+  if (photo?.snap) { photo.snap = false; snap(); }
   frames++;
   if (now - fpsAt > 1000) {
     const fps = (frames * 1000) / (now - fpsAt);

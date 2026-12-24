@@ -24,6 +24,14 @@ body > div, #map { position: fixed; text-shadow: 0 1px 4px #000; }
 #intro b { display: inline-block; min-width: 92px; color: #ffc21a; }
 #start { align-self: flex-start; padding: 12px 34px; border: 0; border-radius: 6px; background: #ffc21a; color: #16120a; font: inherit; font-size: 20px; font-weight: 700; cursor: pointer; }
 #start:hover { background: #ffd35a; }
+#photo { display: none; left: 50%; bottom: 34px; transform: translateX(-50%); white-space: nowrap; padding: 6px 16px; border-radius: 6px; background: #000a; font-size: 14px; pointer-events: none; }
+#photo b { margin-left: 12px; color: #ffc21a; }
+#photo b:first-child { margin-left: 0; }
+body.photo > div:not(#credit, #photo), body.photo #map { display: none; }
+body.photo #photo { display: block; }
+body.flash::after { content: ""; position: fixed; inset: 0; background: #fff; pointer-events: none; animation: flash .35s ease-out both; }
+@keyframes flash { from { opacity: .7; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { body.flash::after { animation: none; opacity: 0; } }
 body.shot > div:not(#credit), body.shot #map { display: none; }
 #start:disabled { background: #7a6a3a; cursor: wait; }
 .touch { display: none; color: #ffc21a; }
