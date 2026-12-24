@@ -42,9 +42,9 @@ export function buildRain(scene: THREE.Scene, time: { value: number }) {
   brollies.frustumCulled = false; brollies.count = 0; scene.add(brollies);
   return {
     /** Draws an umbrella for every slot; `null` slots keep theirs furled. */
-    umbrellas(at: ({ x: number; z: number; h: number } | null)[]) {
+    umbrellas(at: ({ x: number; z: number; h: number } | null)[], indoors = false) {
       const open = THREE.MathUtils.smoothstep(rain.value, 0.12, 0.3);
-      drops.visible = rain.value > 0.01; brollies.visible = open > 0;
+      drops.visible = rain.value > 0.01 && !indoors; brollies.visible = open > 0;
       if (!open) return;
       brollies.count = Math.min(MAX, at.length);
       for (let i = 0; i < brollies.count; i++) {

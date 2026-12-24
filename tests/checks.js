@@ -104,13 +104,15 @@ function drive(secs, stop) {
   let cur = 0, stuck = 0;
   for (let i = 0; i < secs * 60; i++) {
     const s = g.state, d = mission.dist, n = graph.nodes;
-    if (i === 0 || stuck > 59 || Math.hypot(n[cur].x - s.x, n[cur].z - s.z) > 400) cur = graph.nearest(s.x, s.z, (_, k) => d[k] < Infinity);
-    for (let k = 0; k < 6 && Math.hypot(n[cur].x - s.x, n[cur].z - s.z) < 7; k++) {
+    if (g.tunnel) cur = -1; else if (i === 0 || cur < 0 || stuck > 59 || Math.hypot(n[cur].x - s.x, n[cur].z - s.z) > 400) cur = graph.nearest(s.x, s.z, (_, k) => d[k] < Infinity);
+    for (let k = 0; k < 6 && cur >= 0 && Math.hypot(n[cur].x - s.x, n[cur].z - s.z) < 7; k++) {
       const q = graph.next(cur, d);
       if (q < 0 || n[cur].e.some((e) => e.to === q && e.tunnel)) break;
       cur = q;
     }
-    const off = wrap(Math.atan2(n[cur].x - s.x, n[cur].z - s.z) - s.h);
+    const bore = g.tunnel; // under the river: follow the lane
+    if (bore) cur = -1; else if (cur < 0) cur = graph.nearest(s.x, s.z, (_, k) => d[k] < Infinity);
+    const aimAt = bore ?? n[cur], off = wrap(Math.atan2(aimAt.x - s.x, aimAt.z - s.z) - s.h);
     keys.clear();
     if (!g.player.car) { mount(); cur = graph.nearest(g.state.x, g.state.z, (_, k) => d[k] < Infinity); }
     stuck = Math.abs(s.v) < 0.7 ? stuck + 1 : 0;
@@ -121,7 +123,7 @@ function drive(secs, stop) {
     }
     if (off > 0.08) keys.add('KeyA');
     if (off < -0.08) keys.add('KeyD');
-    const want = Math.abs(off) > 0.6 ? 4 : d[cur] < 25 ? 6 : 14;
+    const want = Math.abs(off) > 0.6 ? 4 : cur >= 0 && d[cur] < 25 ? 6 : 14;
     if (s.v < want) keys.add('KeyW'); else if (s.v > want + 2) keys.add('Space');
     g.step(1 / 60);
     if (stop()) break;

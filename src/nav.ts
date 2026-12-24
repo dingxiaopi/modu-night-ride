@@ -40,7 +40,7 @@ export class Graph {
   }
   link(a: number, b: number, w: number, ab: boolean, ba: boolean, tunnel: boolean, name?: string) {
     const A = this.nodes[a], B = this.nodes[b];
-    const len = tunnel ? 300 : Math.hypot(A.x - B.x, A.z - B.z);
+    const len = tunnel ? 400 : Math.hypot(A.x - B.x, A.z - B.z);
     A.e.push({ to: b, len, w, legal: ab, tunnel, name });
     B.e.push({ to: a, len, w, legal: ba, tunnel, name });
   }
