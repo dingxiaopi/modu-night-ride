@@ -7,8 +7,29 @@ body > div, #map { position: fixed; text-shadow: 0 1px 4px #000; }
 #stars.hot { color: #ffd23a; }
 #money { font-size: 28px; font-weight: 700; color: #8fe39a; }
 #done { font-size: 14px; opacity: .8; }
-#task { top: 24px; left: 28px; font-size: 18px; font-weight: 600; pointer-events: none; }
+#task { top: 20px; left: 28px; padding: 8px 14px; border-radius: 8px; background: #070a1299; font-size: 18px; font-weight: 600; pointer-events: none; }
 #task.late { color: #ff6a5a; }
+#kind { margin-right: 8px; padding: 1px 8px; border-radius: 4px; color: #11141c; font-size: 14px; text-shadow: none; }
+#bar { width: 260px; height: 3px; margin-top: 6px; overflow: hidden; border-radius: 2px; }
+#clock { display: block; height: 100%; background: #ffc21a; transform-origin: left; }
+#task.late #clock { background: #ff6a5a; }
+#offers:empty { display: none; }
+#offers { list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px; font-weight: 400; }
+#offers li { padding: 2px 0; opacity: .82; }
+#offers li.on { opacity: 1; font-weight: 600; }
+#offers b { display: inline-block; width: 20px; margin-right: 8px; border-radius: 4px; background: #000a; text-align: center; }
+#offers em { margin-right: 8px; font-style: normal; }
+#offers span { margin-left: 10px; opacity: .8; }
+#shop { left: 50%; top: 50%; z-index: 3; width: min(92vw, 460px); padding: 22px 26px; transform: translate(-50%, -50%); border-radius: 10px; background: #0b0f1af2; text-shadow: none; }
+#shop h2 { display: flex; justify-content: space-between; margin: 0 0 8px; font-size: 22px; }
+#purse { color: #8fe39a; }
+#parts { list-style: none; margin: 0 0 18px; padding: 0; }
+#parts li { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #ffffff1c; }
+#parts i { margin-left: 10px; color: #ffc21a; font-style: normal; letter-spacing: 2px; }
+#parts small { display: block; color: #aeb6c6; font-size: 13px; }
+#shop button { min-width: 92px; padding: 8px 16px; border: 0; border-radius: 6px; background: #ffc21a; color: #16120a; font: inherit; font-weight: 700; cursor: pointer; }
+#shop button:hover:not(:disabled) { background: #ffd35a; }
+#shop button:disabled { background: #333a48; color: #98a0b0; cursor: default; }
 #map { left: 28px; bottom: 44px; width: 230px; height: 230px; border-radius: 8px; border: 2px solid #000a; }
 #map.big { left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%); width: min(90vw, 1000px); height: auto; z-index: 2; }
 #street { left: 28px; bottom: 14px; pointer-events: none; }

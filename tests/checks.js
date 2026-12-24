@@ -93,6 +93,11 @@ export async function perf(n = 120) {
 }
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** Get on the delivery bike left at the start or after an arrest. */
+function mount() {
+  const g = G(), b = !g.player.car && g.cars.find((c) => c.kind === 'ebike' && c.driver === 'none');
+  if (b) { g.player.x = b.x + 1; g.player.z = b.z; g.toggleCar(); }
+}
 /** Follows the GPS field with virtual keys until `stop()` or the time limit. */
 function drive(secs, stop) {
   const g = G(), { graph, keys, mission } = g;
@@ -107,6 +112,7 @@ function drive(secs, stop) {
     }
     const off = wrap(Math.atan2(n[cur].x - s.x, n[cur].z - s.z) - s.h);
     keys.clear();
+    if (!g.player.car) { mount(); cur = graph.nearest(g.state.x, g.state.z, (_, k) => d[k] < Infinity); }
     stuck = Math.abs(s.v) < 0.7 ? stuck + 1 : 0;
     if (stuck > 60) { // back out and try again
       for (let q = 0; q < 50; q++) { keys.add('KeyS'); keys.add(off > 0 ? 'KeyD' : 'KeyA'); g.step(1 / 60); }
@@ -128,15 +134,14 @@ export function deliveries(n = 6) {
   const g = G(), out = [];
   g.peds.length = 0;
   for (let k = 0; k < n; k++) {
-    if (!g.player.car) {
-      const b = g.cars.find((c) => c.kind === 'ebike' && c.driver === 'none');
-      if (b) { g.player.x = b.x + 1; g.player.z = b.z; g.toggleCar(); }
-    }
+    mount();
+    g.take(Math.floor(Math.random() * g.mission.offers.length));
     drive(120, () => g.mission.stage === 'drop');
     if (g.mission.stage !== 'drop') { out.push({ done: false, at: 'pickup', state: g.state }); continue; }
-    const { street, total, done } = g.mission;
-    drive(260, () => g.mission.stage === 'pickup');
-    out.push({ street, limit: total, done: g.mission.done > done });
+    const { street, total, done, kind } = g.mission;
+    let left = 0, whole = 100;
+    drive(560, () => { if (g.mission.stage === 'drop') ({ left, whole } = g.mission); return g.mission.stage === 'pickup'; });
+    out.push({ kind, street, limit: total, left: Math.round(left), whole: Math.round(whole), done: g.mission.done > done });
   }
   return out;
 }
