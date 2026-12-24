@@ -99,12 +99,12 @@ let env: THREE.Texture | null = null;
 export const setCarEnvironment = (t: THREE.Texture) => { env = t; paints.forEach((m) => { m.envMap = t; m.needsUpdate = true; }); };
 const paints = new Map<string, THREE.MeshPhysicalMaterial>();
 
-function paintMaterial(kind: keyof typeof SHAPES, color: number) {
-  const key = kind + color, hit = paints.get(key);
+function paintMaterial(kind: keyof typeof SHAPES, color: number, parked = false) {
+  const key = kind + color + parked, hit = paints.get(key);
   if (hit) return hit;
   const s = SHAPES[kind], f = (v: number) => v.toFixed(4), L = s.len / 2, tesla = kind === 'm3' || kind === 'my';
   const m = new THREE.MeshPhysicalMaterial({ color, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.04, envMap: env, envMapIntensity: 0.55 });
-  m.customProgramCacheKey = () => 'car-' + kind;
+  m.customProgramCacheKey = () => 'car-' + kind + parked;
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; varying vec3 vNo;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position; vNo = normal;');
@@ -194,7 +194,7 @@ function paintMaterial(kind: keyof typeof SHAPES, color: number) {
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, .5, trimM), .05, glassM);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - max(trimM, glassM);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lampGlow;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lampGlow' + (parked ? ' * .02;' : ';'));
   };
   paints.set(key, m);
   return m;
@@ -276,6 +276,14 @@ export function buildCar(kind: keyof typeof SHAPES, color: number) {
     group.add(sign);
   }
   return { group, wheels };
+}
+
+/** A parked car as two geometries for instancing: painted shell (with a light version) and everything else. */
+export function parkedCar(kind: keyof typeof SHAPES, color: number) {
+  const s = SHAPES[kind], g = geometry(kind);
+  partsMat.envMap = env; partsMat.side = THREE.DoubleSide;
+  const wheels = [s.front, s.rear].flatMap((z) => [-1, 1].map((x) => g.wheel.clone().rotateY(x > 0 ? Math.PI : 0).translate(x * (s.w / 2 - 0.13), s.r, z)));
+  return { shell: g.shell, far: g.far, skin: paintMaterial(kind, color, true), parts: mergeGeometries([g.parts, ...wheels]), partsMat, w: s.w, len: s.len };
 }
 
 // ---- number plates: one shared atlas, drawn as a separate mesh only while close enough to read

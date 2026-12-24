@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { glowMaterial, GROUND_LAYER, tex, time } from './city';
+import { parkedCar } from './cars';
 import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
 import { segDist, type CityMap, type P2, type Walls, type Way } from './nav';
 
@@ -18,7 +19,7 @@ export interface Crossing { x: number; z: number; ux: number; uz: number; half: 
 export const walkLeft = (c: Crossing) => { const u = (time.value / CYCLE + c.phase) % 1; return u < 0.47 ? 0 : (1 - u) * CYCLE; };
 
 export interface Street {
-  lamps: P2[]; trunks: P2[]; signals: Signal[]; crossings: Crossing[];
+  lamps: P2[]; lots: { x: number; z: number }[]; trunks: P2[]; signals: Signal[]; crossings: Crossing[];
   /** Spots along the balustrade where people stop to look at the river; `h` faces the water. */
   views: { x: number; z: number; h: number }[]; zebra: THREE.BufferGeometry; stops: THREE.BufferGeometry;
   /** Per-frame detail switching and toppling props. */
@@ -356,6 +357,31 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     }
     left -= l;
   });
+  // ---- car parks on the bare ground inside the blocks, squared up with the nearest street
+  const LOT_CARS = ([['sedan', 0xe4e6e8], ['suv', 0x101216], ['ev', 0x8a7f70], ['my', 0xf0f1f2], ['mpv', 0x101216], ['sedan', 0x14305c], ['suv', 0x6f767e], ['m3', 0x8c0c18]] as const).map(([kind, color]) => ({ kind, color, at: [] as Item[] }));
+  const lots: { x: number; z: number }[] = [], bankside = (x: number, z: number, d: number) => river.some((a, i) => segDist(x, z, a, river[(i + 1) % river.length]) < d);
+  for (let x = Math.ceil(minX / 30) * 30; x < maxX; x += 30) for (let z = Math.ceil(minZ / 30) * 30; z < maxZ; z += 30) {
+    const k = x * 0.37 + z * 0.91;
+    if (rnd(k) < 0.35 || Math.hypot(x + 165.5, z + 431.5) < 190 || map.green.some((g) => pointIn(x, z, g)) || !free(x, z, 7) || !offPath(x, z, 5) || bankside(x, z, 85)) continue;
+    let near = 60, a = 0;
+    for (const dx of [-24, 0, 24]) for (const dz of [-24, 0, 24]) for (const s of segs.at(x + dx, z + dz)) { const d = segDist(x, z, s.a, s.b); if (d < near) { near = d; a = Math.atan2(s.b[1] - s.a[1], s.b[0] - s.a[0]); } }
+    const u: P2 = [Math.cos(a), Math.sin(a)], n: P2 = [-u[1], u[0]], P = (s: number, t: number): P2 => [x + u[0] * s + n[0] * t, z + u[1] * s + n[1] * t];
+    const open = (s: number, t: number) => [-1.35, 1.35].every((i) => [-2.8, 0, 2.8].every((j) => { const p = P(s + i, t + j); return free(p[0], p[1], 0.9) && offPath(p[0], p[1], 0.5); }));
+    const bays: { s: number; t: number }[] = [];
+    for (const t of [-5.6, 5.6]) for (let s = -10.8; s <= 10.8; s += 2.7) if (open(s, t)) bays.push({ s, t });
+    if (bays.length < 6 || !free(...P(0, 0), 3)) continue;
+    lots.push({ x, z });
+    bays.forEach(({ s, t }, i) => {
+      for (const e of [-1.35, 1.35]) if (e > 0 || !bays.some((b) => b.t === t && Math.abs(b.s - s + 2.7) < 0.1)) quad(sp, null, P(s + e, t - 2.6), n, 0.06, 5.2);
+      if (rnd(k + i * 3.1) < 0.3) return;
+      const p = P(s, t + rnd(k + i) * 0.4 - 0.2), nose = rnd(k + i * 7.7) < 0.5 ? 0 : Math.PI, q = LOT_CARS[Math.floor(rnd(k * 1.3 + i * 5.9) * LOT_CARS.length)];
+      q.at.push({ x: p[0], z: p[1], r: Math.atan2(n[0], n[1]) + nose + (rnd(k + i * 2.3) - 0.5) * 0.05 });
+      const c = [[-0.95, -2.4], [0.95, -2.4], [0.95, 2.4], [-0.95, 2.4]].map(([i2, j]) => P(s + i2, t + j));
+      c.forEach((v, j) => walls.add(v, c[(j + 1) % 4], true));
+    });
+    for (const s of [-13, 13]) { const p = P(s, 0); if (roomy(p[0], p[1], 0.8)) { lamps.push(p); lampItems.push({ x: p[0], z: p[1], r: Math.atan2(u[0], u[1]) }); post(...p); } }
+  }
+  const inLot = (x: number, z: number) => lots.some((l) => Math.hypot(l.x - x, l.z - z) < 20);
   // ---- plazas between the towers, in ordered groves; parks get loose planting
   const inPark = (x: number, z: number) => map.green.some((g) => pointIn(x, z, g));
   for (let x = Math.ceil(minX / 9) * 9; x < maxX; x += 9) for (let z = Math.ceil(minZ / 9) * 9; z < maxZ; z += 9) {
@@ -367,7 +393,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
       if (rnd(k + 2) < (nearPearl < 260 ? 0.5 : 0.34) && roomy(X, Z, 3) && offPath(X, Z, 1.2)) { trees.push({ x: X, z: Z, r: k, k: 0.75 + rnd(k + 3) * 0.55 }); post(X, Z); }
       continue;
     }
-    if (x < -460 - z * 0.1 || x > 800 || cell < 0.3 || !roomy(x, z, 4.2) || !offPath(x, z, 1.4) || trees.some((t) => Math.abs(t.x - x) < 6 && Math.abs(t.z - z) < 6)) continue;
+    if (cell < 0.12 || inLot(x, z) || (x < -460 - z * 0.1 && bankside(x, z, 85)) || !roomy(x, z, 4.2) || !offPath(x, z, 1.4) || trees.some((t) => Math.abs(t.x - x) < 6 && Math.abs(t.z - z) < 6)) continue;
     const i = Math.round(x / 9), j = Math.round(z / 9);
     if ((i + j) % 2 === 0) { trees.push({ x, z, r: k, k: 0.72 + rnd(k) * 0.2 }); planters.push({ x, z, r: 0 }); post(x, z); }
     else if (cell > 0.62 && i % 2 === 0) { lamps.push([x, z]); lampKind.push({ x, z, r: cell * 3 }); post(x, z); }
@@ -421,6 +447,14 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     far.frustumCulled = false;
     still.add(far);
   }
+  for (const { kind, color, at } of LOT_CARS) {
+    const c = parkedCar(kind, color);
+    place(at, c.shell, c.skin, { far: c.far, d0: 20, d1: 260 });
+    place(at, c.parts, c.partsMat, { d1: 110 });
+  }
+  place(LOT_CARS.flatMap((c) => c.at), new THREE.PlaneGeometry(2.7, 5.6).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
+    vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.); }',
+    fragmentShader: 'varying vec2 u; void main(){ vec2 d = smoothstep(vec2(1.), vec2(.6, .8), abs(u)); gl_FragColor = vec4(vec3(1. - .86 * d.x * d.y), 1.); }' }), { ground: -11.6, d1: 160 });
   place(hedges, hedge(), leaves, { d1: 170, dry: true });
   place(hedges, paint(box(0.72, 0.42, 2.7, 0, 0.21, 0), 0x6c6a66), parts, { d1: 170, dry: true });
   const bikePaint = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.15 });
@@ -483,7 +517,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   buildBridges(map.elevated.filter((w) => !beside(w)), scene, (x, z) => !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.6), place);
 
   return {
-    lamps, trunks: trees.map((t): P2 => [t.x, t.z]), signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),
+    lamps, lots, trunks: trees.map((t): P2 => [t.x, t.z]), signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),
     update(x, z, dt) {
       for (const b of blocks) { const d = Math.hypot(b.x - x, b.z - z) - 60, near = d < b.d0 && d < b.d1; if (b.near) b.near.visible = near; if (b.far) b.far.visible = !near && d < b.d1; }
       for (let i = falling.length - 1; i >= 0; i--) {
