@@ -1233,6 +1233,18 @@ function frame(now: number) {
   }
   requestAnimationFrame(frame);
 }
+{ // build every shader now, including those for things not yet in sight; otherwise each new street starts with a stutter
+  if (button) button.textContent = '准备画面…';
+  renderer.setRenderTarget(composer.readBuffer);
+  const ready = renderer.compileAsync(scene, camera);
+  renderer.setRenderTarget(null);
+  await Promise.race([ready, new Promise((r) => setTimeout(r, 6000))]);
+  // and draw everything once, out of sight, so that all the geometry is already on the graphics card
+  const put: [THREE.Object3D, boolean, boolean][] = [], tiny = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 });
+  scene.traverse((o) => { put.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+  renderer.setRenderTarget(tiny); renderer.render(scene, camera); renderer.setRenderTarget(null); tiny.dispose();
+  for (const [o, v, f] of put) { o.visible = v; o.frustumCulled = f; }
+}
 if (button) { button.disabled = false; button.textContent = '开始接单'; }
 if (params.has('play') || shot) { playing = !shot; $('intro').remove(); if (playing) begin(); }
 if (shot) beacon.visible = false;
