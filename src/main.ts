@@ -848,7 +848,11 @@ function updatePolice(dt: number) {
   unseen = seen ? 0 : unseen + dt;
   if (unseen > 9) { wanted--; unseen = 0; say(wanted ? `甩开了一些，剩 ${wanted} 星` : '甩掉警察了！'); }
   bust = close && Math.abs(player.car?.v ?? 0) < 3 ? bust + dt : Math.max(0, bust - dt * 2);
-  if (bust > 1.8) respawn('你被捕了', Math.min(money, 100 + wanted * 60));
+  if (bust > 1.8 && wanted < 3) { // a ticket, and on with the delivery
+    const fine = Math.min(money, 30 + wanted * 40);
+    money -= fine; wanted = 0; bust = 0; crimeCooldown = 4;
+    say(`交警开了罚单，-¥${fine}。慢点骑，外卖还得送`, 4);
+  } else if (bust > 1.8) respawn('你被捕了', Math.min(money, 100 + wanted * 60));
 }
 
 function fade(title: string, then: () => void) {
