@@ -324,6 +324,7 @@ export function makePerson(role: Role, look?: number | string, cast?: string) {
     want(run, go * r);
     settle(dt * (act === 'talk' || act === 'listen' ? 3 : 8));
     for (const [id, c] of live) if (id.startsWith(walk)) c.a.timeScale = speed / walkSpeed; else if (id === run) c.a.timeScale = Math.max(0.7, speed / runSpeed);
+    letGo();
     mixer.update(dt);
     takePhone(act, (act === 'text' || act === 'call' || act === 'photo') && r < 0.3);
     if (!close) return;
@@ -347,16 +348,41 @@ export function makePerson(role: Role, look?: number | string, cast?: string) {
       bag.rotation.set(THREE.MathUtils.clamp(-bag.position.z * 0.5, -0.3, 0.3), 0, 0);
     }
   };
+  /** Closes a hand round a scooter grip. In the hand's own frame x runs along the fingers and z across the knuckles. */
+  const grasp = (i: number) => {
+    const [u, f, h] = arms[i], x = i ? -1 : 1, s = i ? 'R' : 'L', turn = (v: THREE.Vector3) => v.transformDirection(g.matrixWorld);
+    const K = turn(new THREE.Vector3(x * 0.95, 0, -0.3)), F = new THREE.Vector3(0, -0.3, 1); // out along the grip; the way the fingers point
+    turn(F).addScaledVector(K, -F.dot(K)).normalize();
+    const P = F.clone().cross(K).multiplyScalar(-x), at = g.localToWorld(new THREE.Vector3(x * 0.325, 1.06 - g.position.y, 0.582)); // palm side; middle of the grip
+    if (P.y > 0) P.negate();
+    reach(u, f, h, at.clone().addScaledVector(F, -0.075).addScaledVector(P, -0.032), new THREE.Vector3(x * 0.5, -1, -0.4).transformDirection(g.matrixWorld));
+    const Z = K.clone().multiplyScalar(Math.sign(bone(`${s} Finger4`).position.z - bone(`${s} Finger1`).position.z)), Y = Z.clone().cross(F);
+    h.quaternion.copy(f.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(F, Y, Z))));
+    for (let n = 1; n < 5; n++) ['', '1', '2'].forEach((j, k) => bone(`${s} Finger${n}${j}`).quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, Math.sign(Y.dot(P))), [0.75, 1.35, 0.9][k]));
+    h.updateMatrixWorld(true);
+    const thumb = (a: number, b: number, c: number) => at.clone().addScaledVector(K, a).addScaledVector(F, b).addScaledVector(P, c);
+    aim(bone(`${s} Finger0`), bone(`${s} Finger01`), thumb(-0.045, -0.024, 0.01)); aim(bone(`${s} Finger01`), bone(`${s} Finger02`), thumb(-0.04, 0.0, 0.03));
+  };
+  /** Tips a bone forward, along with all it carries. */
+  const lean = (b: THREE.Object3D, by: number) => {
+    const p = b.parent!.getWorldQuaternion(new THREE.Quaternion()), axis = new THREE.Vector3(1, 0, 0).transformDirection(g.matrixWorld).applyQuaternion(p.invert());
+    b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, by));
+    b.updateMatrixWorld(true);
+  };
+  const digits = [bone('Spine1'), bone('Neck'), ...['L', 'R'].flatMap((s) => [bone(`${s} Hand`), ...[0, 1, 2, 3, 4].flatMap((n) => ['', '1', '2'].map((j) => bone(`${s} Finger${n}${j}`)))])], were = digits.map((b) => b.quaternion.clone());
+  let gripping = false;
+  /** Gives the back and fingers back to the clips, which only write what changes. */
+  const letGo = () => { if (gripping) digits.forEach((b, i) => b.quaternion.copy(were[i])); gripping = false; };
   /** Riding pose: seated, with both hands placed on the grips. */
   const ride = (dt: number) => {
     want('m_sit', 1);
     settle(dt * 27);
+    letGo();
     mixer.update(dt);
+    digits.forEach((b, i) => were[i].copy(b.quaternion)); gripping = true;
     g.updateMatrixWorld(true);
-    arms.forEach(([u, f, h], i) => {
-      const x = i ? -1 : 1; // the model faces +z, so its left hand is at +x
-      reach(u, f, h, g.localToWorld(new THREE.Vector3(x * 0.33, 1.06 - g.position.y, 0.5)), new THREE.Vector3(x * 0.5, -1, -0.4).transformDirection(g.matrixWorld));
-    });
+    lean(bone('Spine1'), 0.34); lean(bone('Neck'), -0.28); // not from the lowest vertebra: the legs hang from it
+    grasp(0); grasp(1);
   };
   /** Right hand up on the handle of an umbrella, or wherever else it is wanted. */
   const hold = (x = -0.15, y = 1.3, z = 0.24) => {
