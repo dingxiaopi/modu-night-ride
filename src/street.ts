@@ -90,7 +90,7 @@ function crown(cards: number, size: number) {
     for (let k = 0; k < p.count; k++) {
       const v = V(p.getX(k) - c.x * 0.6, p.getY(k) - 6.4, p.getZ(k) - c.z * 0.6).normalize();
       n.setXYZ(k, v.x, v.y, v.z);
-      col.fill((0.3 + 0.7 * d) * (0.75 + 0.35 * rnd(i + 40)), k * 3, k * 3 + 3); // darker towards the inside
+      col.fill((0.18 + 0.82 * d * d) * (0.72 + 0.28 * y) * (0.94 + 0.14 * rnd(i + 40)), k * 3, k * 3 + 3); // darker towards the inside
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     out.push(g);
@@ -425,14 +425,18 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   place(lampItems, lampPost(), metal, { d1: 420 });
   place(lampItems, mergeGeometries([-1, 1].map((k) => new THREE.SphereGeometry(0.2, 12, 8).scale(1, 0.8, 1).translate(k * 0.62, 6.22, 0))), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.2) }));
   const leaf = leafTexture();
-  const leaves = new THREE.MeshStandardMaterial({ map: leaf, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, color: 0xc4cc9c, emissive: 0x4a3a14, emissiveMap: leaf, emissiveIntensity: 0.3 });
+  const leaves = new THREE.MeshStandardMaterial({ map: leaf, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, color: 0xc4cc9c, emissive: 0x4a3a14, emissiveMap: leaf, emissiveIntensity: 0.3 });
   leaves.onBeforeCompile = (sh) => { // leaves glow a little where street light shines through, and stir in the wind
     sh.uniforms.time = time;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float time;').replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
       { vec2 o = instanceMatrix[3].xz; transformed.xz += .035 * vec2(sin(time * 1.3 + o.x + position.y * 2.), cos(time * 1.1 + o.y + position.x * 2.)); }
       #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.r;')
+    // Undo the black that filtering bleeds in from between the leaves, and keep distant twigs from thinning out.
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `vec4 twig = texture2D(map, vMapUv); vec2 tx = fwidth(vMapUv) * 512.; twig.rgb /= max(twig.a, .2); float away = clamp(log2(max(tx.x, tx.y)), 0., 4.);
+      vec4 mean = textureLod(map, vMapUv, 6.); twig.rgb = mix(twig.rgb, mean.rgb / max(mean.a, .2), .15 + .4 * smoothstep(.5, 3., away)); // single leaves blend into foliage with distance
+      twig.a *= 1. + .22 * away; diffuseColor *= twig;`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= twig.rgb * vColor.r;')
       .replace('#include <opaque_fragment>', `{ // compress the light, not the leaf: keeps leaf colour and texture right next to a lamp
         vec3 leafC = max(diffuseColor.rgb, vec3(.012)), lit = outgoingLight / leafC; float hi = max(lit.r, max(lit.g, lit.b));
         outgoingLight = leafC * lit / (1. + .55 * max(0., hi - .5)) * mix(vec3(1.), vec3(.86, 1., .7), smoothstep(.4, 2., hi)); }\n#include <opaque_fragment>`);
@@ -451,7 +455,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
         diffuseColor.rgb = k * (.6 + 2.6 * g); }`);
   };
   place(trees, trunk(), bark, { d1: 420 });
-  place(trees, crown(190, 1.15), leaves, { far: crown(48, 2.1), d0: 50 });
+  place(trees, crown(460, 0.82), leaves, { far: crown(130, 1.35), d0: 45 });
   place(trees, new THREE.CircleGeometry(0.75, 4, Math.PI / 4).rotateX(-Math.PI / 2), pitMaterial(), { ground: -12.5, d1: 160 });
   place(planters, planter(), parts, { d1: 200, dry: true });
   place(benches, bench(), parts, { d1: 160, dry: true });

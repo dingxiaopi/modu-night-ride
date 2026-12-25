@@ -1,5 +1,6 @@
 // People (Microsoft Rocketbox, MIT) and vehicle assembly.
 import * as THREE from 'three';
+import { makeHelmet } from './helmet';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { grab } from './load';
@@ -265,11 +266,8 @@ export function makePerson(role: Role, look?: number | string, cast?: string) {
   ground(g, shadowMat, 0.62, 0.62, 0, -11);
   lampLit(g);
   if (role === 'player' || role === 'rider') {
-    const helmet = new THREE.Group(), shell = new THREE.Mesh(new THREE.SphereGeometry(0.138, 32, 20, 0, Math.PI * 2, 0, 1.75).scale(0.94, 1.02, 1.12), std(helmetColor, 0.25));
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.008, 8, 36).rotateX(Math.PI / 2).scale(0.94, 1, 1.12), std(0x111111, 0.6));
-    rim.position.y = -0.022;
-    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.142, 24, 10, 0.55, 2.05, 1.35, 0.35).scale(0.96, 1, 1.2), std(0x111418, 0.15));
-    helmet.add(shell, rim, visor);
+    const helmet = makeHelmet(helmetColor);
+    lampLit(helmet);
     g.add(helmet);
     g.updateMatrixWorld(true);
     const head = bone('Head'), p = where(head);

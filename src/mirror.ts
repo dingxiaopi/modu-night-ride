@@ -7,7 +7,7 @@ export class Mirror extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMateria
   private eye = new THREE.PerspectiveCamera();
   constructor(geometry: THREE.BufferGeometry, width: number, height: number, material: THREE.ShaderMaterial) {
     super(geometry, material);
-    this.target = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
+    this.target = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     material.uniforms.tDiffuse.value = this.target.texture;
     material.uniforms.textureMatrix.value = new THREE.Matrix4();
   }
