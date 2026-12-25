@@ -16,7 +16,9 @@ npm run map                         # 重新生成 public/map.json
 ```
 线上地址是 `https://modu.aibibi.app`，用 `npm run deploy` 发布，配置在 `wrangler.jsonc`。`aibibi.app` 主域名是另一个网站，不要改动。发布前先征得所有者同意。
 
-重新转换人物需要 Blender：`Blender -b -P scripts/build-people.py -- <Rocketbox 素材目录> public/people`。
+重新转换人物需要 Blender：`Blender -b -P scripts/build-people.py -- <Rocketbox 素材目录> data/people`，再运行 `scripts/pack-people.sh` 压缩到 `public/people`。
+
+贴图原件在 `data/tex`，用 `scripts/pack-textures.html` 压缩到 `public/tex`；店铺客人图 `public/tex/folk.webp` 由 `scripts/folk.html` 生成。不要直接改 `public/` 里的压缩版。
 
 ## 结构
 | 文件 | 职责 |
@@ -38,6 +40,8 @@ npm run map                         # 重新生成 public/map.json
 | `src/rain.ts` | 雨丝、雨伞；`rain` 是全局雨量，地面涟漪在 `city.ts` 的 `wet()` |
 | `src/tunnel.ts` | 过江隧道，建在城市之外（x 3000 起），进隧道时城市隐藏、城市车流暂停 |
 | `src/bus.ts`、`src/stalls.ts` | 公交车；夜市小吃摊 |
+| `src/load.ts` | 下载、重试、进度条、贴图；先下载开局必需的，其余后台补 |
+| `src/figures.ts` | 把人物摆好姿势并合并成静态人群（公交乘客、小吃摊食客） |
 | `src/nav.ts` | 地图类型、路网 `Graph`、2D 碰撞 `Walls` |
 | `scripts/film/` | 宣传片：分镜、运镜、合成，用法见其中的 `README.md` |
 | `scripts/build-map.mjs` | OSM 转游戏地图：去重、补楼高、分类 |
