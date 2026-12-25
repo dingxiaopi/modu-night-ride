@@ -46,6 +46,8 @@ export function tex(name: string, srgb = true) {
   }
   return t;
 }
+/** People and goods for the shop windows (scripts/folk.html). */
+const folkSheet = () => { const t = loader.load(`${import.meta.env.BASE_URL}tex/folk.webp`); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const pointIn = (x: number, z: number, r: P2[]) => {
   let c = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++)
@@ -184,7 +186,7 @@ class Facades {
     g.setAttribute('edge', new THREE.Float32BufferAttribute(this.edge, 2));
     const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { time, show, tPlaster: { value: tex('grey_plaster_02_diff') }, tBrick: { value: tex('white_sandstone_blocks_02_diff') }, tSign: { value: signAtlas() }, tScreen: { value: screenAtlas() } });
+      Object.assign(sh.uniforms, { time, show, tPlaster: { value: tex('grey_plaster_02_diff') }, tBrick: { value: tex('white_sandstone_blocks_02_diff') }, tFolk: { value: folkSheet() }, tSign: { value: signAtlas() }, tScreen: { value: screenAtlas() } });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec2 fuv, edge; attribute vec3 info; varying vec2 vF, vE; varying vec3 vI; varying vec3 vWp; varying vec3 vWn;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvF = fuv; vE = edge; vI = info; vWp = position; vWn = normal;');

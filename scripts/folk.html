@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- Bakes public/tex/folk.webp, the people and goods seen through shop windows. Dev server only: open /scripts/folk.html, wait for
+     body[data-ready], then save `await window.bake()` (a data URL). 2048 x 2048, four rows of 512: people from the front, from behind,
+     seated in profile (each cell 0.95 x 1.9 m), then strips of clothes rail, folded goods and two grocery shelves. -->
+<meta charset="utf-8"><title>folk sheet</title>
+<style>body{margin:0;background:#667}canvas{width:900px}</style>
+<script type="module">
+import * as THREE from 'three';
+import { loadPeople, avatars } from '/src/models.ts';
+import { freeze } from '/src/figures.ts';
+await loadPeople(() => {});
+const S = 2048, r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+r.setSize(256 * 2, 512 * 2); r.setPixelRatio(1); r.setClearColor(0, 0);
+const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = S; document.body.append(c);
+const cam = new THREE.OrthographicCamera(-0.475, 0.475, 1.9, 0, -5, 5);
+const men = ['m01', 'm03', 'm05', 'm08'], women = ['f03', 'f07', 'f02', 'f04'], names = men.flatMap((m, i) => [m, women[i]]);
+const shot = (name, pose, turn, x, y, dx = 0) => {
+  const s = new THREE.Scene(), mats = {};
+  s.add(new THREE.HemisphereLight(0xfff4e4, 0x50443a, 2.1)); const l = new THREE.DirectionalLight(0xffe8cc, 1.5); l.position.set(0.4, 2, 1.4); s.add(l);
+  avatars.get(name).traverse((o) => { if (o.material) mats[['body', 'head', 'opacity'].findIndex((q) => o.material.name.startsWith(q))] = o.material; });
+  for (const { part, g } of freeze(name, pose, true)) s.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: mats[part].map, roughness: 0.85, alphaTest: part === 2 ? 0.35 : 0, side: THREE.DoubleSide })));
+  s.rotation.y = turn; s.position.x = dx; r.render(s, cam); g.drawImage(r.domElement, x, y, 256, 512);
+};
+names.forEach((n, i) => {
+  shot(n, [{ clip: '*_look', at: 1 + i }, { clip: '*_text', at: 2 }, { clip: '*_idle', at: 1, R: [-0.16, 1.22, 0.36] }, { clip: '*_talk', at: 1.5 + i }][i % 4], [0.35, -0.3, 0.6, -0.5][i % 4], i * 256, 0);
+  shot(n, i % 2 ? { clip: '*_idle', at: 2, R: [-0.2, 1.36, 0.42] } : { clip: '*_look', at: 3 + i }, Math.PI + [0.3, -0.5, 0.8, -0.2][i % 4], i * 256, 512);
+  shot(n, { clip: 'm_sit', at: i * 0.4, R: [-0.1, 0.93, 0.36], L: [0.14, 0.82, 0.38] }, -1.25, i * 256, 1024, 0.2);
+});
+// ---- menu boards, in the empty band above the seated row: 4 x (4.2 x 0.8 m)
+[['葱油拌面 18', '雪菜肉丝面 22', '大排面 26', '辣肉面 24', '小馄饨 15', '鲜肉大馄饨 20', '百叶包 12', '荷包蛋 3'], ['红烧肉 58', '油爆虾 68', '响油鳝丝 78', '腌笃鲜 88', '糖醋小排 52', '四喜烤麸 28', '白斩鸡 48', '草头圈子 66'],
+ ['招牌牛腩 46', '酸菜鱼 88', '麻婆豆腐 32', '宫保鸡丁 42', '蛋炒饭 22', '酸梅汤 12', '凉拌黄瓜 18', '生煎馒头 16'], ['烤羊肉串 6', '烤茄子 15', '烤生蚝 12', '烤韭菜 8', '毛豆花生 18', '小龙虾 98', '炒螺蛳 32', '冰啤酒 10']].forEach((list, i) => {
+  const x = i * 512, y = 1024, q = g.createLinearGradient(0, y, 0, y + 98); q.addColorStop(0, ['#a8160f', '#2a1710', '#8c1210', '#1c1c20'][i]); q.addColorStop(1, ['#7c0d0a', '#1a0e0a', '#5e0b0a', '#101013'][i]);
+  g.fillStyle = q; g.fillRect(x, y, 512, 98);
+  list.forEach((t, k) => { const [n, p] = t.split(' '), X = x + 10 + (k % 4) * 125, Y = y + 8 + (k >> 2) * 45;
+    g.fillStyle = '#f0e6d0'; g.beginPath(); g.arc(X + 17, Y + 18, 16, 0, 7); g.fill(); g.fillStyle = ['#b5522a', '#7a3a1c', '#c98a3a', '#5a7a34', '#a83020'][(k * 3 + i) % 5]; g.beginPath(); g.arc(X + 17, Y + 18, 11, 0, 7); g.fill(); g.fillStyle = 'rgba(255,230,160,.6)'; g.beginPath(); g.arc(X + 14, Y + 15, 4, 0, 7); g.fill();
+    g.fillStyle = '#ffe9b8'; g.font = '700 17px "PingFang SC", "Microsoft YaHei", sans-serif'; g.fillText(n, X + 37, Y + 16, 84); g.fillStyle = '#ffc93c'; g.font = '800 17px Arial, sans-serif'; g.fillText('¥' + p, X + 37, Y + 36); });
+});
+// ---- goods
+let seed = 5; const R = (a = 1, b = 0) => b + (a - b) * ((seed = (seed * 16807) % 2147483647) / 2147483647), pick = (a) => a[Math.floor(R(a.length))];
+const shade = (x, w, y, h, k = 0.5) => { const q = g.createLinearGradient(x, 0, x + w, 0); q.addColorStop(0, `rgba(0,0,0,${k})`); q.addColorStop(0.3, 'rgba(255,255,255,.14)'); q.addColorStop(0.6, 'rgba(0,0,0,0)'); q.addColorStop(1, `rgba(0,0,0,${k})`); g.globalCompositeOperation = 'source-atop'; g.fillStyle = q; g.fillRect(x, y, w, h); g.globalCompositeOperation = 'source-over'; };
+const CLOTH = ['#d9d2c4', '#2a2e38', '#8a3b34', '#3c5068', '#b79a72', '#54604e', '#e8e4dc', '#6b5a6a', '#17181c', '#a8b0b8', '#7a5234', '#c98f86'];
+{ // rail of clothes, edge on: 2 m wide, 1 m tall
+  const y0 = 1536; g.fillStyle = '#b9b4aa'; g.fillRect(20, y0 + 14, 984, 6);
+  for (let x = 40; x < 960;) {
+    const w = R(44, 24), len = R(225, 135), col = pick(CLOTH);
+    g.strokeStyle = '#c9c4ba'; g.lineWidth = 3; g.beginPath(); g.arc(x + w / 2, y0 + 17, 7, Math.PI, 0.4); g.stroke();
+    g.save(); g.beginPath(); g.moveTo(x + w * 0.3, y0 + 26); g.quadraticCurveTo(x, y0 + 36, x, y0 + 60); g.lineTo(x + R(3, -3), y0 + 26 + len); g.quadraticCurveTo(x + w / 2, y0 + 32 + len, x + w + R(3, -3), y0 + 26 + len); g.lineTo(x + w, y0 + 60); g.quadraticCurveTo(x + w, y0 + 36, x + w * 0.7, y0 + 26); g.closePath();
+    g.fillStyle = col; g.fill(); g.clip(); shade(x, w, y0, 256, 0.45);
+    g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 2; for (let k = 0; k < 3; k++) { const q = x + w * R(0.85, 0.15); g.beginPath(); g.moveTo(q, y0 + 60); g.quadraticCurveTo(q + R(6, -6), y0 + 130, q + R(6, -6), y0 + 26 + len); g.stroke(); }
+    g.restore(); x += w + R(9, 1);
+  }
+}
+{ // folded jumpers, bags and shoes on two boards: 2 m x 1 m
+  const X = 1024, y0 = 1536;
+  for (const y of [120, 246]) { g.fillStyle = '#9b7a54'; g.fillRect(X, y0 + y, 1024, 9);
+    for (let x = X + 24; x < X + 960;) { const kind = R();
+      if (kind < 0.5) { const w = 84, n = 2 + Math.floor(R(3)); for (let k = 0; k < n; k++) { g.fillStyle = pick(CLOTH); g.beginPath(); g.roundRect(x, y0 + y - 17 * (k + 1), w, 16, 6); g.fill(); g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x + 4, y0 + y - 17 * k - 5, w - 8, 3); } x += w + 26; }
+      else if (kind < 0.78) { g.strokeStyle = g.fillStyle = pick(['#5a3420', '#1c1d22', '#a87848', '#7c1f28', '#c9b9a0']); g.lineWidth = 5; g.beginPath(); g.ellipse(x + 38, y0 + y - 56, 20, 28, 0, Math.PI, 0); g.stroke(); g.beginPath(); g.moveTo(x + 8, y0 + y - 56); g.lineTo(x + 68, y0 + y - 56); g.lineTo(x + 76, y0 + y); g.lineTo(x, y0 + y); g.closePath(); g.fill(); shade(x, 76, y0 + y - 56, 56, 0.25); x += 104; }
+      else { for (const d of [0, 34]) { g.fillStyle = pick(['#2a2420', '#8a5a34', '#d8d4cc']); g.beginPath(); g.moveTo(x + d, y0 + y); g.lineTo(x + d, y0 + y - 26); g.quadraticCurveTo(x + d + 14, y0 + y - 28, x + d + 18, y0 + y - 16); g.lineTo(x + d + 32, y0 + y - 9); g.lineTo(x + d + 32, y0 + y); g.fill(); } x += 96; } } }
+}
+for (const [X, drinks] of [[0, true], [1024, false]]) { // shelves of groceries: 1.74 m x 0.435 m
+  const y0 = 1792; g.fillStyle = '#d8dade'; g.fillRect(X, y0 + 232, 1024, 24); g.fillStyle = '#f4f4f0'; for (let x = X + 10; x < X + 1000; x += 78) g.fillRect(x, y0 + 236, 46, 16); g.fillStyle = '#c02a22'; for (let x = X + 12; x < X + 1000; x += 78) g.fillRect(x, y0 + 239, 22, 5);
+  for (let x = X + 6; x < X + 985;) {
+    const col = pick(drinks ? ['#1f7a3c', '#c8201c', '#e8a81c', '#2360b0', '#e6e4da', '#5a2c14', '#d86a1c', '#38a0b8'] : ['#d8301c', '#f0b820', '#2a8a48', '#2f62b8', '#8a3a90', '#e87820', '#e8dcc0', '#b01c40']), n = 2 + Math.floor(R(3));
+    const w = drinks ? R(36, 25) : R(66, 40), h = drinks ? R(190, 110) : R(165, 85), base = y0 + 232;
+    for (let k = 0; k < n && x < X + 985; k++, x += w + 3) {
+      if (drinks) { const glass = h > 145; g.fillStyle = col; g.beginPath(); g.roundRect(x, base - h * 0.72, w, h * 0.72, 4); g.fill(); if (glass) { g.beginPath(); g.moveTo(x, base - h * 0.7); g.quadraticCurveTo(x + w * 0.3, base - h * 0.82, x + w * 0.34, base - h * 0.93); g.lineTo(x + w * 0.66, base - h * 0.93); g.quadraticCurveTo(x + w * 0.7, base - h * 0.82, x + w, base - h * 0.7); g.fill(); g.fillStyle = '#eee'; g.fillRect(x + w * 0.32, base - h, w * 0.36, h * 0.08); } g.fillStyle = 'rgba(255,255,255,.75)'; g.fillRect(x, base - h * 0.5, w, h * 0.22); g.fillStyle = col; g.fillRect(x + 5, base - h * 0.43, w - 10, h * 0.07); shade(x, w, base - h, h, 0.42); }
+      else { g.fillStyle = col; g.beginPath(); g.roundRect(x, base - h, w, h, 5); g.fill(); g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.ellipse(x + w / 2, base - h * 0.62, w * 0.36, h * 0.16, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x + w * 0.2, base - h * 0.3, w * 0.6, 4); g.fillRect(x + w * 0.3, base - h * 0.22, w * 0.4, 3); g.fillStyle = 'rgba(255,240,200,.35)'; g.fillRect(x, base - h, w, 7); shade(x, w, base - h, h, 0.3); }
+    } x += 5;
+  }
+}
+window.bake = () => c.toDataURL('image/webp', 0.86);
+document.body.dataset.ready = '1';
+</script>

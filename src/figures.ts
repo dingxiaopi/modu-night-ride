@@ -10,7 +10,7 @@ const V = new THREE.Vector3(), N = new THREE.Vector3();
 const PARTS = ['body', 'head', 'opacity'], CELL = 384;
 
 /** Triangles of `name` held in `pose`, standing at the origin and facing +z. `part` tells which texture each piece uses. */
-function freeze(name: string, pose: Pose, fine: boolean) {
+export function freeze(name: string, pose: Pose, fine: boolean) {
   const o = cloneSkinned(avatars.get(name)!), mixer = new THREE.AnimationMixer(o), out: { part: number; g: THREE.BufferGeometry }[] = [];
   mixer.clipAction(clips.get(pose.clip.replace('*', name[0] === 'f' ? 'f' : 'm'))!).play();
   mixer.setTime(pose.at);
