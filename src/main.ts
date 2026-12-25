@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { reflectWithin, buildCity, FOG, FOG_DENSITY, GROUND_LAYER, show, time } from './city';
 import { bakeLamps, drawCarLamps, lampLit, lampShadows, type CarLamp } from './light';
 import { Graph, segDist, type CityMap, type P2 } from './nav';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { firstTextures, grab, onProgress, panorama } from './load';
 import { setCarEnvironment } from './cars';
 import { signalState, walkLeft, type Crossing } from './street';
 import { comment, goodwill, isSoupy, KINDS, PARTS, partsFrom, pickFood, review, terms, type Offer, type OrderKind, type Part } from './orders';
@@ -15,7 +15,7 @@ import { dish } from './stalls';
 import { buildRain, rain } from './rain';
 import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
-import { LIVERIES, loadPeople, makeCar, makePerson, SPECS, type Act, type CarKind } from './models';
+import { avatars, LIVERIES, restOfCast, loadPeople, makeCar, makePerson, SPECS, type Act, type CarKind } from './models';
 import './style.css';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -26,11 +26,12 @@ const params = new URLSearchParams(location.search);
 
 const button = document.getElementById('start') as HTMLButtonElement | null;
 if (button) button.disabled = true;
+let shown = 0;
+onProgress((f) => { shown = Math.max(shown, Math.floor(f * 100)); if (button) { button.textContent = `加载中 ${shown}%`; button.style.setProperty('--done', `${shown}%`); } });
 const [map, sky] = await Promise.all([
-  fetch(`${import.meta.env.BASE_URL}map.json`).then((r) => r.json() as Promise<CityMap>),
-  new HDRLoader().loadAsync(`${import.meta.env.BASE_URL}tex/shanghai_bund.hdr`),
-  loadPeople((f) => { if (button) button.textContent = `加载中 ${Math.round(f * 100)}%`; }),
-]);
+  grab('map.json', 436000).then((b) => JSON.parse(new TextDecoder().decode(b)) as CityMap), panorama(), loadPeople(), firstTextures(),
+]).catch((e) => { if (button) { button.disabled = false; button.textContent = '网络不通，点此重试'; button.onclick = () => location.reload(); } throw e; });
+if (params.has('cam') || params.has('play')) await restOfCast(); // fixed views and tests want everybody in place
 
 // ---- renderer
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -41,8 +42,6 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(FOG, FOG_DENSITY);
 // Reflections and ambient light come from a photographed night panorama of the Bund.
-sky.mapping = THREE.EquirectangularReflectionMapping;
-{ const d = sky.image.data as unknown as Uint16Array; for (let i = 0; i < d.length; i++) if (d[i] > 0x4200 && d[i] < 0x8000) d[i] = 0x4200; } // cap its lamps at 3 (half floats): mirrored in a windscreen they blew out
 const environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(sky).texture;
 scene.environment = environment;
 scene.environmentIntensity = 0.11;
@@ -98,7 +97,7 @@ interface Car {
 }
 /** Where a pedestrian is heading: vertex `i` of `way`, walked in direction `dir`, `side` metres off the line. */
 interface Route { way: P2[]; i: number; dir: number; side: number }
-interface Ped extends Route { jam: number; x: number; z: number; h: number; speed: number; panic: number; down: number; cross: { c: Crossing; sign: number; l: number; go: boolean; wait: number; then: Route } | null; phase: number; tourist: boolean; still: number | null; act: Act; mate: Ped | null; leads: boolean; paired: boolean; late: number; now: number; m: ReturnType<typeof makePerson> }
+interface Ped extends Route { jam: number; x: number; z: number; h: number; speed: number; panic: number; down: number; cross: { c: Crossing; sign: number; l: number; go: boolean; wait: number; then: Route } | null; phase: number; tourist: boolean; still: number | null; act: Act; mate: Ped | null; leads: boolean; paired: boolean; late: number; now: number; bag?: boolean; m: ReturnType<typeof makePerson> }
 const cars: Car[] = [], peds: Ped[] = [];
 
 function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver'], livery = 0) {
@@ -301,7 +300,7 @@ for (let i = 0; i < PEDS; i++) {
   const k = i % 12, m = makePerson('civilian');
   const p: Ped = { tourist: k < 4, still: null, cross: null, jam: 0, now: 0, act: 'idle', mate: k === 1 || k === 5 ? peds[i - 1] : null, leads: k === 0 || k === 4, paired: false, late: 0, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 1, dir: 1, speed: m.pace * rnd(0.92, 1.1), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m };
   if (p.mate) p.mate.mate = p;
-  m.carry(Math.random() < 0.3);
+  p.bag = Math.random() < 0.3; m.carry(p.bag);
   scene.add(m.group); reflectWithin(m.group, 32);
   peds.push(p);
 }
@@ -532,6 +531,7 @@ function updateGreeters(dt: number) {
 }
 /** Cooks and customers for the night-market stalls nearest the player. */
 const crew = Array.from({ length: 10 }, () => { const m = makePerson('civilian'); scene.add(m.group); reflectWithin(m.group, 32); m.group.visible = false; return m; });
+const crewSlots = crew.map((_, i) => ({ get m() { return crew[i]; }, set m(v) { crew[i] = v; } }));
 function updateStalls(dt: number, eye: { x: number; z: number }) {
   const near = street.stalls.map((s, i) => ({ s, i, d: Math.hypot(s.x - eye.x, s.z - eye.z) })).filter((q) => q.d < 75).sort((a, b) => a.d - b.d).slice(0, 5);
   crew.forEach((m, k) => {
@@ -1267,6 +1267,7 @@ function tick(dt: number, view = shot) {
   const eye = view || photo ? camera.position : me();
   street.update(eye.x, eye.z, dt);
   updateStalls(dt, eye);
+  updateCast();
   river(dt);
   updateHud(dt);
   updateShow(dt);
@@ -1318,12 +1319,31 @@ function frame(now: number) {
   renderer.setRenderTarget(tiny); renderer.render(scene, camera); renderer.setRenderTarget(null); tiny.dispose();
   for (const [o, v, f] of put) { o.visible = v; o.frustumCulled = f; }
 }
-if (button) { button.disabled = false; button.textContent = '开始接单'; }
+if (button) { button.disabled = false; button.textContent = '开始接单'; button.style.removeProperty('--done'); }
+
+// ---- the rest of the cast arrives during play and takes over from the stand-ins, out of the player's sight
+const holders: { m: ReturnType<typeof makePerson>; bag?: boolean }[] = [...peds, ...greeters, ...officers, ...crewSlots, ...cars.filter((c) => c.mate).map((c) => ({ get m() { return c.mate!; }, set m(v) { c.mate = v; } }))];
+const uploads: THREE.Texture[] = [], sight = new THREE.Frustum(), at = new THREE.Vector3();
+let castTurn = 0;
+function updateCast() {
+  if (uploads.length) { renderer.initTexture(uploads.pop()!); return; } // one a frame
+  if (tube || !holders.length) return;
+  const i = castTurn++ % holders.length, h = holders[i], old = h.m;
+  if (old.name === old.wanted) { holders.splice(i, 1); return; }
+  if (!avatars.has(old.wanted)) return;
+  if (old.group.visible && camDist(old.group.position) < 130 && sight.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsSphere(new THREE.Sphere(at.copy(old.group.position).setY(1), 1.5))) return;
+  const m = makePerson(old.role, old.look, old.wanted);
+  if (h.bag) m.carry(true);
+  m.group.position.copy(old.group.position); m.group.rotation.copy(old.group.rotation); m.group.visible = old.group.visible;
+  scene.add(m.group); scene.remove(old.group); reflectWithin(m.group, 32);
+  h.m = m;
+}
+if (!avatars.has('officer')) restOfCast((n) => avatars.get(n)!.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; for (const t of [m?.map, m?.normalMap]) if (t && !uploads.includes(t)) uploads.push(t); }));
 if (params.has('play') || shot) { playing = !shot; $('intro').remove(); if (playing) begin(); }
 if (shot) beacon.visible = false;
 if (shot) document.body.classList.add('shot');
 if (import.meta.env.DEV) {
-  Object.assign(window, { game: { get tunnel() { if (!tube) return null; const p = inTunnel(along(me()) + 10, 2.3); return p; }, rainy(on: boolean | null) { rainForced = on; if (on !== null) rain.value = +on; }, take, spill, parts, toggleShop, get rating() { return rating; }, set money(v: number) { money = v; }, scene, player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
+  Object.assign(window, { game: { get standins() { return holders.filter((h) => h.m.name !== h.m.wanted).length; }, get tunnel() { if (!tube) return null; const p = inTunnel(along(me()) + 10, 2.3); return p; }, rainy(on: boolean | null) { rainForced = on; if (on !== null) rain.value = +on; }, take, spill, parts, toggleShop, get rating() { return rating; }, set money(v: number) { money = v; }, scene, player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
     get state() { return { x: me().x, z: me().z, h: me().h, v: player.car?.v ?? 0, wanted, money, portalArmed, cops: cars.filter((c) => c.driver === 'cop').length }; } } });
 }
 requestAnimationFrame(frame);

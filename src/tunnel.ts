@@ -2,7 +2,8 @@
 // Everything is laid out in tunnel coordinates: `s` metres from the way in, `u` metres to the right of the centre line.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { tex, time } from './city';
+import { time } from './city';
+import { tex } from './load';
 import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
 import type { Walls } from './nav';
 

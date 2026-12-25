@@ -5,7 +5,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { loadPeople, makePerson, makeCar } from '/src/models.ts';
+import { loadPeople, restOfCast, makePerson, makeCar } from '/src/models.ts';
 const q = new URLSearchParams(location.search), nums = (k, d) => (q.get(k) ?? d).split(',').map(Number);
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
@@ -13,7 +13,7 @@ const s = new THREE.Scene(); s.background = new THREE.Color(0x8d959e);
 s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment()).texture; s.environmentIntensity = 0.7;
 const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(2, 4, 5); s.add(sun);
 const cam = new THREE.PerspectiveCamera(Number(q.get('fov') ?? 30), innerWidth / innerHeight, 0.05, 100); cam.layers.enableAll();
-await loadPeople(() => {});
+await loadPeople(); await restOfCast();
 const all = ['m01','m02','m03','m04','m05','m06','m07','m08','m09','f01','f02','f03','f04','f05','f06','f07','f08'], set = q.get('set') ?? 'cast';
 const names = q.get('names')?.split(',') ?? all, list = [], gap = Number(q.get('gap') ?? 0.75);
 const add = (name, act, speed, x, h = 0, bag = false) => { const m = makePerson(name === 'rider' ? 'player' : name === 'officer' ? 'officer' : 'civilian', name); m.carry(bag); m.lod(q.has('far') ? 60 : 3); m.group.position.x = x; m.group.rotation.y = h; s.add(m.group); list.push({ m, act, speed }); return m; };

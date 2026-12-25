@@ -49,7 +49,7 @@ export interface Seat { x: number; y: number; z: number; h: number; pose: Pose }
 /** A crowd as one mesh per level of detail. `light` gives the brightness at a point with a given upward-facing share. */
 export function crowd(names: string[], seats: Seat[], light: (y: number, up: number) => number) {
   const map = sheet(names), mat = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide });
-  const build = (shift: number, fine: boolean) => mergeGeometries(seats.flatMap((s, i) => {
+  const one = (s: Seat, i: number, shift: number, fine: boolean) => {
     const col = (i + shift) % names.length;
     return freeze(names[col], s.pose, fine).map(({ part, g }) => {
       g.rotateY(s.h).translate(s.x, s.y, s.z);
@@ -62,11 +62,22 @@ export function crowd(names: string[], seats: Seat[], light: (y: number, up: num
       g.deleteAttribute('normal');
       return g.setAttribute('color', new THREE.BufferAttribute(k, 3));
     });
-  }));
-  const made = new Map<number, [THREE.BufferGeometry, THREE.BufferGeometry]>();
-  return (shift: number) => {
-    if (!made.has(shift)) made.set(shift, [build(shift, true), build(shift, false)]);
-    const [near, far] = made.get(shift)!;
+  };
+  // posing is slow, so it is spread out: one person per frame, one crowd at a time
+  let queue: Promise<unknown> = Promise.resolve();
+  const build = async (shift: number, fine: boolean) => {
+    const all: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < seats.length; i++) { all.push(...one(seats[i], i, shift, fine)); await new Promise((ok) => setTimeout(ok, 16)); }
+    return mergeGeometries(all);
+  };
+  const made = new Map<string, Promise<THREE.BufferGeometry>>();
+  const get = (shift: number, fine: boolean) => {
+    const key = `${shift}${fine}`;
+    if (!made.has(key)) { const g = queue.then(() => build(shift, fine)); queue = g; made.set(key, g); }
+    return made.get(key)!;
+  };
+  return async (shift: number) => {
+    const far = await get(shift, false), near = await get(shift, true);
     return new THREE.LOD().addLevel(new THREE.Mesh(near, mat), 0).addLevel(new THREE.Mesh(far, mat), 16, 0.1);
   };
 }

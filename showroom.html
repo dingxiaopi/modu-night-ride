@@ -6,7 +6,7 @@ import { buildCar, setCarEnvironment } from '/src/cars.ts';
 const q = new URLSearchParams(location.search), r = new THREE.WebGLRenderer({ antialias: true });
 r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
 const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, .1, 300);
-const h = await new HDRLoader().loadAsync('/tex/shanghai_bund.hdr'); h.mapping = THREE.EquirectangularReflectionMapping;
+const h = await new HDRLoader().loadAsync('/data/tex/shanghai_bund.hdr'); h.mapping = THREE.EquirectangularReflectionMapping;
 const e = new THREE.PMREMGenerator(r).fromEquirectangular(h).texture; setCarEnvironment(e); s.environment = e; 
 r.toneMappingExposure = 1.15; s.add(new THREE.HemisphereLight(0xaabbff, 0x554433, .5)); const lamp = new THREE.DirectionalLight(0xffd9a8, 1.2); lamp.position.set(4, 8, 5); s.add(lamp); s.background = new THREE.Color(0x15131f); s.environmentIntensity = .5;
 const f = new THREE.Mesh(new THREE.CircleGeometry(40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x222226, roughness: .5 })); s.add(f);

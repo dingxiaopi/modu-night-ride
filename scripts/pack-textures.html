@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- Turns the originals in data/tex into what the game downloads (public/tex/*.webp). Dev server only: open the page, wait for
+     body[data-ready], then save each `await window.pack(name)` (a data URL). The panorama is stored as sqrt(light / 3) in 8 bits. -->
+<meta charset="utf-8"><title>textures</title>
+<script type="module">
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { DataUtils } from 'three';
+window.pack = async (name) => {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  if (name === 'shanghai_bund') {
+    const { image: { data, width, height } } = await new HDRLoader().loadAsync('/data/tex/shanghai_bund.hdr'); c.width = width; c.height = height;
+    const d = g.createImageData(width, height); for (let i = 0; i < data.length; i++) d.data[i] = i % 4 === 3 ? 255 : Math.round(Math.sqrt(Math.min(1, DataUtils.fromHalfFloat(data[i]) / 3)) * 255);
+    g.putImageData(d, 0, 0); return c.toDataURL('image/webp', 0.94);
+  }
+  const m = new Image(); m.src = `/data/tex/${name}.jpg`; await m.decode(); c.width = m.width; c.height = m.height; g.drawImage(m, 0, 0);
+  return c.toDataURL('image/webp', name.includes('_nor_') ? 0.82 : 0.8);
+};
+document.body.dataset.ready = '1';
+</script>

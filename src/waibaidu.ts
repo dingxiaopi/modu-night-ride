@@ -1,7 +1,8 @@
 // Waibaidu (Garden) Bridge, 1907: two riveted camelback truss spans over the mouth of Suzhou Creek.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { tex, time } from './city';
+import { time } from './city';
+import { tex } from './load';
 import type { P2, Walls, Way } from './nav';
 
 export const WAIBAIDU = '外白渡桥';

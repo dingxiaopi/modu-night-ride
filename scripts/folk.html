@@ -6,9 +6,9 @@
 <style>body{margin:0;background:#667}canvas{width:900px}</style>
 <script type="module">
 import * as THREE from 'three';
-import { loadPeople, avatars } from '/src/models.ts';
+import { loadPeople, restOfCast, avatars } from '/src/models.ts';
 import { freeze } from '/src/figures.ts';
-await loadPeople(() => {});
+await loadPeople(); await restOfCast();
 const S = 2048, r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
 r.setSize(256 * 2, 512 * 2); r.setPixelRatio(1); r.setClearColor(0, 0);
 const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = S; document.body.append(c);

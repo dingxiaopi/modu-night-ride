@@ -55,7 +55,7 @@ body.flash::after { content: ""; position: fixed; inset: 0; background: #fff; po
 @keyframes flash { from { opacity: .7; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { body.flash::after { animation: none; opacity: 0; } }
 body.shot > div:not(#credit), body.shot #map { display: none; }
-#start:disabled { background: #7a6a3a; cursor: wait; }
+#start:disabled { background: linear-gradient(90deg, #c79a22 var(--done, 100%), #5c5130 0); cursor: wait; min-width: 190px; font-variant-numeric: tabular-nums; }
 .touch { display: none; color: #ffc21a; }
 @media (hover: none) and (pointer: coarse) { .touch { display: block; } }
 

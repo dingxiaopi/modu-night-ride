@@ -112,7 +112,8 @@ const lit = new THREE.MeshBasicMaterial({ vertexColors: true });
 const pane = new THREE.MeshStandardMaterial({ color: 0x0b1016, roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide });
 const lamp = new THREE.MeshBasicMaterial({ vertexColors: true }), red = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 0.14, 0.07) });
 let next = 0;
-export function buildBus() {
+/** The passengers get on once `cast` is here. */
+export function buildBus(cast: Promise<void>) {
   if (!kit) {
     const h = HEAD - SILL, y = (HEAD + SILL) / 2, hot = (g: THREE.BufferGeometry, r: number, gr: number, b: number) => { const o = paint(g, 0xffffff), a = o.attributes.color; for (let i = 0; i < a.count; i++) a.setXYZ(i, r, gr, b); return o; };
     kit = {
@@ -137,8 +138,10 @@ export function buildBus() {
   const glass = new THREE.Mesh(k.glass, pane), brake = new THREE.Mesh(k.brake, red);
   glass.renderOrder = 3; brake.visible = false;
   group.add(new THREE.Mesh(k.shells[n % k.shells.length], coat), new THREE.Mesh(k.saloon, lit), new THREE.Mesh(k.lamps, lamp), new THREE.Mesh(k.signs[n % ROUTES.length], k.sign), glass, brake);
-  aboard ??= crowd(CAST, passengers(), (y, up) => (0.3 + 0.55 * THREE.MathUtils.smoothstep(y, 0.5, 2.3)) * (0.72 + 0.4 * up));
-  group.add(aboard(n % 3));
+  cast.then(async () => {
+    aboard ??= crowd(CAST, passengers(), (y, up) => (0.3 + 0.55 * THREE.MathUtils.smoothstep(y, 0.5, 2.3)) * (0.72 + 0.4 * up));
+    group.add(await aboard(n % 3));
+  });
   for (const z of [FRONT, REAR]) for (const x of [-1, 1]) {
     const pivot = new THREE.Group(), w = new THREE.Mesh(k.wheel, coat);
     if (x > 0) w.scale.x = -1;

@@ -1,6 +1,8 @@
 // People (Microsoft Rocketbox, MIT) and vehicle assembly.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { grab } from './load';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -64,7 +66,7 @@ export function makeCar(kind: CarKind, livery = 0) {
   group.rotation.order = 'YXZ';
   let siren: THREE.Mesh[] = [], wheels: THREE.Object3D[] = [], brake: THREE.Object3D | null = null;
   if (kind === 'ebike') { const { paint, box } = LIVERIES[livery % LIVERIES.length], b = buildScooter(paint, box); group.add(b.group); wheels = b.wheels; }
-  else if (kind === 'bus') { const b = buildBus(); group.add(b.group); wheels = b.wheels; brake = b.brake; }
+  else if (kind === 'bus') { const b = buildBus(fullCast); group.add(b.group); wheels = b.wheels; brake = b.brake; }
   else {
     const PAINTS_ = kind === 'm3' || kind === 'my' ? TESLA : PAINTS;
     const car = buildCar(kind, kind === 'taxi' ? 0x0f9a94 : kind === 'police' ? 0xf0f0f0 : PAINTS_[Math.floor(Math.random() * PAINTS_.length)]);
@@ -109,26 +111,37 @@ function part(name: string, key: string, mask: RegExp, inside: boolean) {
   return id;
 }
 
-export async function loadPeople(progress: (f: number) => void) {
-  const loader = new GLTFLoader(), names = ['rider', 'officer', ...CIVILIANS];
-  let done = 0;
-  const get = async (n: string) => { const g = await loader.loadAsync(`${import.meta.env.BASE_URL}people/${n}.glb`); progress(++done / (names.length + 1)); return g; };
-  const [anims, ...body] = await Promise.all(['anims', ...names].map(get));
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const fetchModel = async (n: string, size = 0): Promise<GLTF> => loader.parseAsync(await grab(`people/${n}.glb`, size), '');
+function enrol(name: string, g: GLTF) {
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse((o) => {
+    if (!(o instanceof THREE.SkinnedMesh)) return;
+    const m = o.material as THREE.MeshStandardMaterial;
+    m.metalness = 0;
+    if (m.name.startsWith('opacity')) { m.transparent = false; m.alphaTest = 0.4; m.side = THREE.DoubleSide; }
+    o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.3).applyMatrix4(o.matrixWorld.clone().invert()); // spares a per-vertex computation for every copy
+  });
+  avatars.set(name, g.scene);
+}
+const FIRST: Record<string, number> = { rider: 363, m07: 288, f02: 347, m02: 299 }; // kB
+/** The moves, the rider and a few passers-by: enough to start. `restOfCast` brings the others. */
+export async function loadPeople() {
+  const [anims] = await Promise.all([fetchModel('anims', 415000), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
   for (const c of anims.animations) {
     clips.set(c.name, c);
     if (/walk|stroll|run/.test(c.name)) speeds.set(c.name, prepare(c));
   }
-  body.forEach((g, i) => {
-    g.scene.updateMatrixWorld(true);
-    g.scene.traverse((o) => {
-      if (!(o instanceof THREE.SkinnedMesh)) return;
-      const m = o.material as THREE.MeshStandardMaterial;
-      m.metalness = 0;
-      if (m.name.startsWith('opacity')) { m.transparent = false; m.alphaTest = 0.4; m.side = THREE.DoubleSide; }
-      o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.3).applyMatrix4(o.matrixWorld.clone().invert()); // spares a per-vertex computation for every copy
-    });
-    avatars.set(names[i], g.scene);
-  });
+}
+let arrived = () => {};
+/** Resolves when everyone is here. */
+export const fullCast = new Promise<void>((ok) => { arrived = ok; });
+export async function restOfCast(each: (name: string) => void = () => {}) {
+  const queue = ['officer', ...CIVILIANS].filter((n) => !avatars.has(n));
+  await Promise.all([0, 1, 2].map(async () => { // three at a time leaves room for other downloads
+    for (let n = queue.shift(); n; n = queue.shift()) try { enrol(n, await fetchModel(n)); each(n); } catch (e) { console.warn(e); }
+  }));
+  arrived();
 }
 
 const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), Q = new THREE.Quaternion(), P = new THREE.Quaternion();
@@ -203,12 +216,15 @@ function makeBag() {
   return new THREE.Mesh(bagKit[0][Math.floor(Math.random() * bagKit[0].length)], bagKit[1]);
 }
 
-let next = 0;
+let next = 0, standIn = 0;
 const UP = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), N = new THREE.Matrix4();
-/** `look` is a helmet colour, or the name of a particular avatar. */
-export function makePerson(role: 'player' | 'civilian' | 'officer' | 'rider', look?: number | string) {
-  const cast = typeof look === 'string' ? look : undefined, helmetColor = typeof look === 'number' ? look : 0xffd000;
-  const name = cast ?? (role === 'player' ? 'rider' : role === 'officer' ? 'officer' : CIVILIANS[next++ % CIVILIANS.length]);
+/** `look` is a helmet colour, or the name of a particular avatar. While that one is still on its way someone else stands in; `wanted` tells who it should be. */
+export type Role = 'player' | 'civilian' | 'officer' | 'rider';
+export function makePerson(role: Role, look?: number | string, cast?: string) {
+  cast ??= typeof look === 'string' ? look : undefined;
+  const helmetColor = typeof look === 'number' ? look : 0xffd000;
+  const wanted = cast ?? (role === 'player' ? 'rider' : role === 'officer' ? 'officer' : CIVILIANS[next++ % CIVILIANS.length]);
+  const here = CIVILIANS.filter((n) => avatars.has(n)), name = avatars.has(wanted) ? wanted : here[standIn++ % here.length];
   const g = new THREE.Group(), model = cloneSkinned(avatars.get(name)!), sex: Sex = name[0] === 'f' ? 'f' : 'm', bone = (n: string) => boneOf(model, n);
   g.add(model);
   if (role === 'civilian' || role === 'rider') model.scale.multiplyScalar(0.95 + Math.random() * 0.08);
@@ -348,5 +364,5 @@ export function makePerson(role: 'player' | 'civilian' | 'officer' | 'rider', lo
     const [u, f, h] = arms[1];
     reach(u, f, h, g.localToWorld(new THREE.Vector3(x, y, z)), new THREE.Vector3(-0.6, -1, -0.2).transformDirection(g.matrixWorld));
   };
-  return { group: g, move, ride, hold, lod, carry, name, pace: walkSpeed };
+  return { group: g, move, ride, hold, lod, carry, name, wanted, role, look, pace: walkSpeed };
 }

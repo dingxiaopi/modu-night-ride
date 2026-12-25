@@ -8,6 +8,7 @@ import { segDist, Walls, type CityMap, type P2, type Way } from './nav';
 import { buildPearl, FEET, globe, PEARL, rooftopNames } from './pearl';
 import { buildRiver } from './river';
 import { buildWaibaidu, WAIBAIDU, WALK } from './waibaidu';
+import { tex } from './load';
 import { rain } from './rain';
 import { buildStreet, type Street } from './street';
 
@@ -33,21 +34,8 @@ const TOWERS: Record<number, { look: (typeof LOOKS)[number]; tone: number; kind?
 /** Moving things the wet ground stops reflecting beyond `reach` metres. */
 const extras: THREE.Object3D[] = [];
 export const reflectWithin = (o: THREE.Object3D, reach: number) => { o.userData.mirror = reach; extras.push(o); };
-const loader = new THREE.TextureLoader();
-const textures = new Map<string, THREE.Texture>();
-export function tex(name: string, srgb = true) {
-  let t = textures.get(name);
-  if (!t) {
-    t = loader.load(`${import.meta.env.BASE_URL}tex/${name}.jpg`);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 8;
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    textures.set(name, t);
-  }
-  return t;
-}
 /** People and goods for the shop windows (scripts/folk.html). */
-const folkSheet = () => { const t = loader.load(`${import.meta.env.BASE_URL}tex/folk.webp`); t.colorSpace = THREE.SRGBColorSpace; return t; };
+const folkSheet = () => tex('folk');
 const pointIn = (x: number, z: number, r: P2[]) => {
   let c = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++)
