@@ -52,7 +52,7 @@ export function crossings() {
         if (w && !q && !p.panic && !p.down) { crossed++; if (!walkLeft(w)) late++; }
         if (q?.go) was.set(p, q.c); else was.delete(p);
         // on a zebra while its traffic has green, without having set off legally
-        if (p.panic || p.down || p.still !== null || q?.go) continue;
+        if (p.panic || p.down || p.still !== null || q?.go || (p.mate && p.paired && !p.leads)) continue; // companions follow whoever they are with
         for (const c of all) {
           const dx = p.x - c.x, dz = p.z - c.z;
           if (Math.abs(dx * c.ux + dz * c.uz) < 1.8 && Math.abs(dz * c.ux - dx * c.uz) < c.half - 0.5) { stepped++; if (!walkLeft(c)) againstLight++; }

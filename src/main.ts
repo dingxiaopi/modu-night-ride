@@ -15,7 +15,7 @@ import { dish } from './stalls';
 import { buildRain, rain } from './rain';
 import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
-import { LIVERIES, loadPeople, makeCar, makePerson, SPECS, type CarKind } from './models';
+import { LIVERIES, loadPeople, makeCar, makePerson, SPECS, type Act, type CarKind } from './models';
 import './style.css';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -98,7 +98,7 @@ interface Car {
 }
 /** Where a pedestrian is heading: vertex `i` of `way`, walked in direction `dir`, `side` metres off the line. */
 interface Route { way: P2[]; i: number; dir: number; side: number }
-interface Ped extends Route { jam: number; x: number; z: number; h: number; speed: number; panic: number; down: number; cross: { c: Crossing; sign: number; l: number; go: boolean; wait: number; then: Route } | null; phase: number; tourist: boolean; still: number | null; phone?: THREE.Mesh; m: ReturnType<typeof makePerson> }
+interface Ped extends Route { jam: number; x: number; z: number; h: number; speed: number; panic: number; down: number; cross: { c: Crossing; sign: number; l: number; go: boolean; wait: number; then: Route } | null; phase: number; tourist: boolean; still: number | null; act: Act; mate: Ped | null; leads: boolean; paired: boolean; late: number; now: number; m: ReturnType<typeof makePerson> }
 const cars: Car[] = [], peds: Ped[] = [];
 
 function spawnCar(kind: CarKind, x: number, z: number, h: number, driver: Car['driver'], livery = 0) {
@@ -171,7 +171,8 @@ const wet = (x: number, z: number) => map.water.some((r) => {
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < ((r[j][0] - r[i][0]) * (z - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
   return c;
 });
-const onRoad = (x: number, z: number) => map.roads.some((r) => r.w >= 7 && r.p.some((b, i) => i > 0 && segDist(x, z, r.p[i - 1], b) < r.w / 2));
+/** On a carriageway. With `pad`, also on small streets or right at the kerb: fine to cross, not to stand on. */
+const onRoad = (x: number, z: number, pad = 0) => map.roads.some((r) => (pad > 0 || r.w >= 7) && r.p.some((b, i) => i > 0 && segDist(x, z, r.p[i - 1], b) < r.w / 2 + pad));
 const waysAt = new Map<string, typeof pedWays>();
 for (const w of pedWays) for (const q of w.p) { const k = String(q), l = waysAt.get(k); if (l) l.push(w); else waysAt.set(k, [w]); }
 /** On dual carriageways the pavement line of one half can land in the lanes of the other. Such stretches are not for walking. */
@@ -237,30 +238,75 @@ function meetCrossing(p: Ped, tx: number, tz: number) {
     return;
   }
 }
-function placePed(p: Ped, min: number, max: number) {
+const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
+const dry = (x: number, z: number) => { const q = { x, z }; walls.resolve(q, 0.35); return Math.hypot(q.x - x, q.z - z) < 0.05 && !wet(x, z); };
+const pairs = (p: Ped) => !!p.mate && p.paired && p.mate.paired;
+/** Sends the companion along, `x`/`z` away from `p`. */
+function join(p: Ped, x: number, z: number, h: number, still: number | null, act: Act) {
+  const o = p.mate!;
+  Object.assign(o, { x, z, h, still, act, way: p.way, i: p.i, dir: p.dir, side: p.side, panic: 0, down: 0, cross: null, jam: 0, paired: true });
+  p.paired = true;
+}
+function placePed(p: Ped, min: number, max: number, alone = false) {
+  if (p.mate) p.paired = p.mate.paired = false;
+  // a companion comes along unless the player could see them vanish
+  const both = !alone && p.leads && !!p.mate && (distMe(p.mate) > 60 || min < 20);
   p.still = p.cross = null;
+  p.act = 'idle';
   if (p.tourist) for (let k = 0; k < 60; k++) { // sightseers line the balustrade when the river is close
     const v = street.views[Math.floor(Math.random() * street.views.length)], d = Math.hypot(v.x - me().x, v.z - me().z);
-    if (d < min * 0.4 || d > max || peds.some((o) => o !== p && o.still !== null && Math.hypot(o.x - v.x, o.z - v.z) < 1.2)) continue;
-    const h = v.h + rnd(-0.5, 0.5);
-    Object.assign(p, { x: v.x, z: v.z, h, still: h, panic: 0, down: 0 });
+    if (d < min * 0.4 || d > max || peds.some((o) => o !== p && o.still !== null && Math.hypot(o.x - v.x, o.z - v.z) < 1.4)) continue;
+    const fx = Math.sin(v.h), fz = Math.cos(v.h), h = v.h + rnd(-0.5, 0.5);
+    Object.assign(p, { x: v.x, z: v.z, h, still: h, panic: 0, down: 0, act: pick(['look', 'look', 'text', 'photo', 'photo', 'call'] as const) });
+    if (!both) return;
+    if (Math.random() < 0.45) { // one poses with the skyline behind, the other takes the picture
+      const x = v.x - fx * 2.3, z = v.z - fz * 2.3;
+      if (!dry(x, z)) continue;
+      Object.assign(p, { h: v.h + Math.PI, still: v.h + Math.PI, act: 'idle' });
+      join(p, x, z, v.h, v.h, 'photo');
+    } else {
+      const x = v.x + fz * 1.05 - fx * 0.15, z = v.z - fx * 1.05 - fz * 0.15, a = Math.atan2(x - v.x, z - v.z);
+      if (!dry(x, z) || peds.some((o) => o !== p && o !== p.mate && o.still !== null && Math.hypot(o.x - x, o.z - z) < 0.9)) continue;
+      Object.assign(p, { h: a, still: a, act: 'talk' });
+      join(p, x, z, a + Math.PI, a + Math.PI, 'listen');
+    }
     return;
   }
-  for (let k = 0; k < 200; k++) {
-    const w = pedWays[Math.floor(Math.random() * pedWays.length)], i = Math.floor(Math.random() * (w.p.length - 1));
-    const [a, b] = [w.p[i], w.p[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = Math.random(), side = Math.random() < 0.5 ? w.o : -w.o;
-    const x = a[0] + (b[0] - a[0]) * t - ((b[1] - a[1]) / l) * side, z = a[1] + (b[1] - a[1]) * t + ((b[0] - a[0]) / l) * side, d = Math.hypot(x - me().x, z - me().z);
+  const stand = !alone && Math.random() < 0.3;
+  for (let k = 0; k < 300; k++) {
+    const w = pick(pedWays), i = Math.floor(Math.random() * (w.p.length - 1)), a = w.p[i], b = w.p[i + 1];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = l > 12 ? rnd(0.25, 0.75) : 0, side = Math.random() < 0.5 ? w.o : -w.o;
+    const nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l, x = a[0] + (b[0] - a[0]) * t + nx * side, z = a[1] + (b[1] - a[1]) * t + nz * side, d = Math.hypot(x - me().x, z - me().z);
     if (d < min || d > max || wet(x, z) || onRoad(x, z) || inLanes(w.p, i, side)) continue;
-    Object.assign(p, { x, z, way: w.p, i: i + 1, dir: 1, side, panic: 0, down: 0 });
+    const dir = Math.random() < 0.5 ? 1 : -1, along = Math.atan2((b[0] - a[0]) * dir, (b[1] - a[1]) * dir);
+    if (stand && k < 150) { // waiting, on the phone or chatting at the edge of the pavement
+      if (!dry(x, z) || onRoad(x, z, 0.6)) continue;
+      const h = Math.atan2(-nx * side, -nz * side) + rnd(-0.7, 0.7);
+      Object.assign(p, { x, z, h, still: h, way: w.p, i: i + 1, dir: 1, side, panic: 0, down: 0, act: pick(['text', 'text', 'call', 'look'] as const) });
+      if (both) {
+        const x2 = x + Math.sin(along) * 1.05, z2 = z + Math.cos(along) * 1.05;
+        if (!dry(x2, z2) || onRoad(x2, z2, 0.6)) continue;
+        Object.assign(p, { h: along, still: along, act: 'talk' });
+        join(p, x2, z2, along + Math.PI, along + Math.PI, 'listen');
+      }
+      return;
+    }
+    Object.assign(p, { x, z, h: along, way: w.p, i: dir > 0 ? i + 1 : i, dir, side, panic: 0, down: 0, act: both || alone ? 'idle' : pick(['idle', 'idle', 'idle', 'idle', 'text', 'call'] as const) });
+    if (both) join(p, x + Math.cos(along) * 0.7, z - Math.sin(along) * 0.7, along, null, 'idle');
     return;
   }
 }
+// In every twelve: a pair and two singles by the river, a pair and six singles in the streets.
 for (let i = 0; i < PEDS; i++) {
-  const p: Ped = { tourist: i % 3 === 0, still: null, cross: null, jam: 0, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 1, dir: 1, speed: rnd(1.1, 1.7), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m: makePerson('civilian') };
-  scene.add(p.m.group); reflectWithin(p.m.group, 32);
+  const k = i % 12, m = makePerson('civilian');
+  const p: Ped = { tourist: k < 4, still: null, cross: null, jam: 0, now: 0, act: 'idle', mate: k === 1 || k === 5 ? peds[i - 1] : null, leads: k === 0 || k === 4, paired: false, late: 0, x: 0, z: 0, h: 0, way: [[0, 0], [1, 1]], i: 1, dir: 1, speed: m.pace * rnd(0.92, 1.1), panic: 0, down: 0, side: 1, phase: rnd(1, 6), m };
+  if (p.mate) p.mate.mate = p;
+  m.carry(Math.random() < 0.3);
+  scene.add(m.group); reflectWithin(m.group, 32);
   peds.push(p);
-  placePed(p, 5, 170);
 }
+for (const p of peds) if (p.leads || !p.mate) placePed(p, 5, 170);
+for (const p of peds) if (p.mate && !p.paired) placePed(p, 5, 170);
 
 // ---- input
 const keys = new Set<string>();
@@ -422,8 +468,8 @@ function toggleCar() {
   if (near.driver === 'ai') crime(1, '当街抢车');
   if (near.driver === 'cop') crime(3, '抢夺警车');
   if (near.driver !== 'none') {
-    const p = peds.filter((q) => !q.tourist).reduce((a, b) => (distMe(a) > distMe(b) ? a : b)); // the evicted driver runs off
-    placePed(p, 0, 400);
+    const p = peds.filter((q) => !q.tourist && !q.down).reduce((a, b) => (distMe(a) > distMe(b) ? a : b)); // the evicted driver runs off
+    placePed(p, 0, 400, true);
     Object.assign(p, { x: near.x + Math.cos(near.h) * 1.8, z: near.z - Math.sin(near.h) * 1.8, panic: 9 });
   }
   near.driver = 'player';
@@ -464,10 +510,12 @@ function meet(node: number) {
     Object.assign(now, p, { h: Math.atan2(n.x - p.x, n.z - p.z), here: true });
   }
 }
+const camDist = (o: { x: number; z: number }) => Math.hypot(o.x - camera.position.x, o.z - camera.position.z);
 function updateGreeters(dt: number) {
   for (const q of greeters) {
     const d = Math.hypot(q.x - me().x, q.z - me().z);
     q.m.group.visible = q.here && d < 160;
+    q.m.lod(camDist(q));
     if (!q.m.group.visible) { if (q.leaving) q.here = false; continue; }
     if (q.leaving) {
       q.leaving -= dt; if (q.leaving <= 0) { q.here = false; continue; }
@@ -493,6 +541,7 @@ function updateStalls(dt: number, eye: { x: number; z: number }) {
     const { s, i } = q, x = cook ? -0.45 : i % 2 ? 0.35 : -0.5, z = cook ? -0.42 : 1.15, S = Math.sin(s.r), K = Math.cos(s.r);
     m.group.position.set(s.x + x * K + z * S, 0, s.z - x * S + z * K);
     m.group.rotation.set(0, s.r + (cook ? 0 : Math.PI) + Math.sin(time.value * 0.21 + i) * 0.15, 0);
+    m.lod(camDist(m.group.position));
     m.move(0, dt);
     if (cook && q.d < 45) m.hold(-0.12 + Math.sin(time.value * 5 + i) * 0.09, 1.08, 0.44 + Math.cos(time.value * 5 + i) * 0.06); // stirring the wok
   });
@@ -727,7 +776,7 @@ function driveCop(c: Car, dt: number) {
 function throwRider(c: Car) {
   c.driver = 'none';
   const p = peds.filter((q) => !q.tourist && !q.down).reduce<Ped | null>((a, b) => (a && distMe(a) > distMe(b) ? a : b), null);
-  if (p) { placePed(p, 0, 400); Object.assign(p, { x: c.x + Math.cos(c.h) * 1.3, z: c.z - Math.sin(c.h) * 1.3, h: c.h, down: 5, still: null, cross: null }); }
+  if (p) { placePed(p, 0, 400, true); Object.assign(p, { x: c.x + Math.cos(c.h) * 1.3, z: c.z - Math.sin(c.h) * 1.3, h: c.h, down: 5, still: null, cross: null }); }
 }
 /** Where along a vehicle its collision circles sit. */
 const hubs = (c: Car) => { const l = SPECS[c.kind].len / 2 - 1; return c.kind === 'bus' ? [l, l / 2, 0, -l / 2, -l] : [l, -l]; };
@@ -758,24 +807,16 @@ function collideCars() {
   }
 }
 
-/** Sightseers photograph the skyline; the screen, facing them, shows it. */
-const phoneGeo = new THREE.BoxGeometry(0.155, 0.076, 0.008).translate(-0.05, 1.56, 0.4), phoneMat = [0, 1, 2, 3, 4, 5].map((i) => {
-  if (i !== 5) return new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.4 });
-  const c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = 128; c.height = 64;
-  g.fillStyle = '#141a38'; g.fillRect(0, 0, 128, 64); g.fillStyle = '#e8a83c'; for (let k = 0; k < 9; k++) g.fillRect(46 + k * 9, 40 - ((k * 37) % 17), 6, 30);
-  g.fillStyle = '#d050c0'; g.fillRect(27, 10, 3, 40); g.beginPath(); g.arc(28.5, 24, 5, 0, 7); g.arc(28.5, 42, 6, 0, 7); g.fill(); g.fillStyle = '#26305a'; g.fillRect(0, 50, 128, 14);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.7, 1.7, 1.7) });
-});
 function updatePed(p: Ped, dt: number) {
   if (p.down > 0) {
     p.down -= dt;
+    p.paired = false; p.now = 0;
     p.m.group.rotation.set(-Math.PI / 2, p.h, 0, 'YXZ');
     p.m.group.position.set(p.x, 0.15, p.z);
     if (p.down <= 0) placePed(p, 60, 170);
     return;
   }
-  if (distMe(p) > 190) placePed(p, 70, 170);
+  if (distMe(p) > 190 && (p.leads || !pairs(p))) placePed(p, 70, 170);
   p.panic = Math.max(0, p.panic - dt);
   for (const c of cars) {
     const dx = p.x - c.x, dz = p.z - c.z, d2 = dx * dx + dz * dz;
@@ -784,19 +825,36 @@ function updatePed(p: Ped, dt: number) {
     const f = dx * Math.sin(c.h) + dz * Math.cos(c.h), s = dx * Math.cos(c.h) - dz * Math.sin(c.h);
     if (Math.abs(f) < SPECS[c.kind].len / 2 + 0.2 && Math.abs(s) < SPECS[c.kind].r + 0.1 && Math.abs(c.v) > 5) {
       p.down = 7;
+      p.paired = false;
       if (c.driver === 'player') { money = Math.max(0, money - 50); crime(wanted + 1, '撞倒行人'); }
       return;
     }
   }
-  let sp = p.speed;
+  let sp = p.speed, act = p.act;
+  const mate = pairs(p) ? p.mate! : null;
   if (p.panic) {
     sp = 4.6;
     p.cross = null;
+    act = 'idle';
+    p.paired = false; // the company breaks up
+    if (p.act === 'talk' || p.act === 'listen' || p.act === 'photo') p.act = 'look';
     const away = Math.atan2(p.x - me().x, p.z - me().z);
     p.h += wrap(away - p.h) * Math.min(1, dt * 6);
   } else if (p.still !== null) {
     sp = 0;
-    p.h += wrap(p.still + Math.sin(time.value * 0.13 + p.phase * 9) * 0.35 - p.h) * Math.min(1, dt);
+    if (p.act === 'talk' || p.act === 'listen') {
+      if (!mate) act = 'look';
+      else act = (Math.sin(time.value * 0.45 + (p.leads ? p : mate).phase * 5) > 0) === p.leads ? 'talk' : 'listen'; // they take turns
+    }
+    const sway = act === 'look' ? 0.35 : mate || act === 'photo' ? 0.04 : 0.15;
+    p.h += wrap(p.still + Math.sin(time.value * 0.13 + Math.abs(p.phase) * 9) * sway - p.h) * Math.min(1, dt);
+  } else if (mate && !p.leads && mate.still === null) { // walks, waits and crosses beside a friend
+    const tx = mate.x + Math.cos(mate.h) * 0.7, tz = mate.z - Math.sin(mate.h) * 0.7, ahead = (tx - p.x) * Math.sin(mate.h) + (tz - p.z) * Math.cos(mate.h);
+    if (Math.hypot(tx - p.x, tz - p.z) > 6) p.paired = false;
+    sp = clamp(mate.now + ahead * 1.2, 0, 3.2);
+    const across = (tx - p.x) * Math.cos(mate.h) - (tz - p.z) * Math.sin(mate.h);
+    p.h += wrap(mate.h + clamp(across, -0.6, 0.6) - p.h) * Math.min(1, dt * 5);
+    p.cross = null; p.way = mate.way; p.i = mate.i; p.dir = mate.dir; p.side = mate.side;
   } else if (p.cross) {
     const { c, sign, l } = p.cross, left = walkLeft(c), s = ((p.z - c.z) * c.ux - (p.x - c.x) * c.uz) * sign, togo = c.half + 0.6 - s;
     // set off only with time to reach the far kerb; very wide roads need the start of the phase
@@ -824,16 +882,17 @@ function updatePed(p: Ped, dt: number) {
   p.x += Math.sin(p.h) * sp * dt;
   p.z += Math.cos(p.h) * sp * dt;
   walls.resolve(p, 0.3);
-  if (sp && !p.panic) { // walking into a wall: go back the other way
+  p.now = sp;
+  if (sp && !p.panic && (p.leads || !mate)) { // walking into a wall: go back the other way
     p.jam = Math.hypot(p.x - ox, p.z - oz) < sp * dt * 0.35 ? p.jam + dt : Math.max(0, p.jam - dt * 0.5);
     if (p.jam > 1.2) { p.jam = 0; p.cross = null; turnBack(p); }
   }
-  if (distMe(p) < 70 || (p.phase = -p.phase) > 0) {
-    p.m.move(sp, distMe(p) < 70 ? dt : dt * 2);
-    const snapping = p.still !== null && !p.panic && peds.indexOf(p) % 2 === 0 && rain.value < 0.2 && Math.sin(time.value * 0.17 + p.phase * 5) > -0.35;
-    if (snapping && distMe(p) < 60) { p.m.hold(-0.07, 1.52, 0.36); if (!p.phone) p.m.group.add((p.phone = new THREE.Mesh(phoneGeo, phoneMat))); }
-    if (p.phone) p.phone.visible = snapping && distMe(p) < 60;
-    if (rain.value > 0.2 && !p.panic && peds.indexOf(p) % 5 < 3 && distMe(p) < 45) p.m.hold();
+  const eye = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), umbrella = rain.value > 0.2 && !p.panic && peds.indexOf(p) % 5 < 3;
+  if (rain.value > 0.2 && (act === 'photo' || (umbrella && (act === 'text' || act === 'call')))) act = sp ? 'idle' : 'look'; // the phone stays dry
+  p.m.lod(eye);
+  if ((p.late += dt) > (eye < 35 ? 0 : eye < 70 ? 0.03 : 0.06)) { // fewer poses per second in the distance
+    p.m.move(sp, p.late, act); p.late = 0;
+    if (umbrella && eye < 45) p.m.hold();
   }
   p.m.group.rotation.set(0, p.h, 0);
   p.m.group.position.set(p.x, 0, p.z);
@@ -1179,7 +1238,7 @@ function step(dt: number) {
       const g = c.mate.group;
       const d = distMe(c), far = d > 150 && !shot; // a dot by then: the headlamp glow is all that shows
       g.visible = c.driver === 'ai' && !far; c.group.visible = !far || c.driver !== 'ai';
-      if (g.visible) { g.rotation.copy(c.group.rotation); g.position.set(c.x - Math.sin(c.h) * 0.27, 0.27, c.z - Math.cos(c.h) * 0.27); if (d < 70) c.mate.ride(dt); }
+      if (g.visible) { g.rotation.copy(c.group.rotation); g.position.set(c.x - Math.sin(c.h) * 0.27, 0.27, c.z - Math.cos(c.h) * 0.27); c.mate.lod(camDist(c)); if (d < 70) c.mate.ride(dt); }
     }
     c.siren.forEach((m, i) => (m.material as THREE.MeshBasicMaterial).color.setHex(i ? 0x1040ff : 0xff1020).multiplyScalar(wanted && Math.sin(time.value * 14 + i * Math.PI) > 0 ? 5 : 0.3));
   }
