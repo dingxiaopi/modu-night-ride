@@ -27,6 +27,9 @@ npm run map                         # 重新生成 public/map.json
 | `src/city.ts` | 建筑几何、地标、地面层、江面倒影、天空；`buildCity()` 汇总全城 |
 | `src/facade.glsl.ts` | 建筑立面和屋顶着色器 |
 | `src/light.ts` | 街道光照：路灯图（启动时烘焙）、车灯图（每帧重画）、路灯投影 |
+| `src/screen.ts` | 输出到屏幕：锐利放大、按帧率升降精细度 |
+| `src/mirror.ts` | 江面和湿地的倒影 |
+| `src/helmet.ts` | 骑手头盔 |
 | `src/pearl.ts` | 东方明珠、会议中心球体、楼顶大字 |
 | `src/river.ts` | 船和尾迹，`buildRiver()` 返回每帧更新函数 |
 | `src/street.ts` | 街道设施、信号灯、近远细节切换、可撞飞物件 |
@@ -68,6 +71,11 @@ npm run map                         # 重新生成 public/map.json
 - 结伴的行人由 `leads` 的一方带路，另一方跟随；挪动或打散时用 `placePed()`、`join()`，不要只改其中一人。
 
 ## 踩过的坑
+- 渲染器用反向深度（`reversedDepthBuffer`），远处的面才不会互相闪烁。three 自带的 `Reflector` 与它不兼容，倒影用 `src/mirror.ts`；相机不能用裸的 `THREE.Camera`。
+- 后期处理会关掉自动清屏，自己往贴图里渲染前要先 `renderer.clear()`。
+- 画面缓冲的宽高必须是整数，否则每帧都会重新分配，明显变慢。
+- 骑手的位置用 `mount()` 按车身当前姿态计算，不要另写偏移，否则转弯时人车分离。
+- 着色器里不要用按像素变化的随机数做模糊，画面一动就成噪点；倒影的模糊读取贴图的缩小层。
 - 倒影相机必须关闭 `GROUND_LAYER`：地面材质会采样倒影贴图，否则形成反馈循环（WebGL 错误 1282）。
 - 主路网从 `PORTALS[0].to` 出发计算，换起点可能落在孤立路段；距离场使用 `Float64Array`。
 - 按路中线偏移放人或物时，要检查是否落进江里（`main.ts` 的 `wet()`）。

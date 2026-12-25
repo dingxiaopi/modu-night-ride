@@ -198,15 +198,54 @@ function hedge() {
 }
 /** Backless granite and timber bench along z, lit from underneath. */
 const bench = () => mergeGeometries([...[-0.75, 0.75].map((z) => paint(box(0.42, 0.4, 0.22, 0, 0.2, z), 0x85807a)), ...[-0.18, -0.06, 0.06, 0.18].map((x) => paint(new RoundedBoxGeometry(0.105, 0.05, 2.1, 1, 0.012).translate(x, 0.44, 0), 0x8a5a34))]);
-/** Square tree planter with a timber seat round the rim. */
-const planter = () => mergeGeometries([...[0, 1, 2, 3].flatMap((k) => [paint(box(2.5, 0.42, 0.34, 0, 0.21, 1.08).rotateY((k * Math.PI) / 2), 0x716c68), paint(box(2.56, 0.06, 0.42, 0, 0.45, 1.08).rotateY((k * Math.PI) / 2), 0x8a5a34)]), paint(box(1.9, 0.3, 1.9, 0, 0.17, 0), 0x1a140e)]);
-const shelter = () => mergeGeometries([ // open side faces +x, runs along z
-  ...[-2.4, 2.4].map((z) => paint(box(0.1, 2.6, 0.1, -0.55, 1.3, z), 0x3a3f46)), paint(box(1.7, 0.09, 5.4, 0.05, 2.62, 0), 0x2a2e34), paint(box(1.74, 0.16, 5.44, 0.05, 2.7, 0), 0x5a6068),
-  paint(box(0.4, 0.06, 2.2, -0.25, 0.48, -0.6), 0x8a6a48), ...[-1.5, 0.3].map((z) => paint(box(0.3, 0.45, 0.06, -0.25, 0.23, z), 0x33363c)),
-  paint(box(0.16, 2.1, 1.5, -0.45, 1.25, 1.55), 0x22262c), paint(box(0.03, 1.5, 3, -0.55, 1.35, -0.75), 0x39444e), paint(rod(V(0.7, 0, 3.4), V(0.7, 2.9, 3.4), 0.04), 0x9aa0a6)]);
-const lampPost = () => mergeGeometries([
-  new THREE.CylinderGeometry(0.17, 0.21, 0.7, 12).translate(0, 0.35, 0), new THREE.CylinderGeometry(0.055, 0.085, 6.3, 10).translate(0, 3.3, 0), new THREE.TorusGeometry(0.62, 0.032, 6, 20, Math.PI).translate(0, 6.42, 0),
-  new THREE.SphereGeometry(0.09, 10, 8).translate(0, 6.5, 0), ...[0.72, 1.6, 5.6].map((y) => new THREE.CylinderGeometry(0.12, 0.12, 0.07, 10).translate(0, y, 0)), ...[-1, 1].map((k) => new THREE.ConeGeometry(0.25, 0.16, 14).translate(k * 0.62, 6.42, 0))]);
+/** Square tree planter: jointed granite panels on a recessed plinth, a slatted timber seat on steel brackets round the rim. */
+const planter = () => {
+  const out: THREE.BufferGeometry[] = [], stone = [0x716c68, 0x7a7571, 0x68645f, 0x757069], wood = [0x7d5230, 0x8a5a34, 0x734a2a, 0x865a38];
+  const soft = (w: number, h: number, d: number, x: number, y: number, z: number, r = 0.012) => new RoundedBoxGeometry(w, h, d, 1, r).translate(x, y, z);
+  for (let k = 0; k < 4; k++) {
+    const add = (g: THREE.BufferGeometry, c: number) => out.push(paint(g.rotateY((k * Math.PI) / 2), c));
+    add(box(2.36, 0.07, 0.2, 0, 0.035, 1.08), 0x1c1b1a);
+    for (let i = 0; i < 3; i++) add(soft(0.815, 0.33, 0.2, (i - 1) * 0.823, 0.23, 1.135), stone[(i + k) % 4]);
+    add(soft(2.3, 0.05, 0.14, 0, 0.405, 0.87), 0x55514d); // inner kerb
+    for (const x of [-0.95, 0, 0.95]) add(box(0.05, 0.035, 0.4, x, 0.41, 1.06), 0x24262a);
+    for (let i = 0; i < 4; i++) { const z = 0.925 + i * 0.1; add(soft(z * 2 + 0.085, 0.036, 0.085, 0, 0.446, z), wood[(i * 3 + k) % 4]); }
+  }
+  out.push(paint(box(1.72, 0.3, 1.72, 0, 0.2, 0), 0x1a140e));
+  return mergeGeometries(out);
+};
+/** Low evergreen planting that fills a planter round the trunk. */
+const cover = () => {
+  const out: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 46; i++) {
+    const a = i * 2.4, d = 0.36 + 0.5 * rnd(i + 5), s = 0.3 + rnd(i) * 0.16, g = new THREE.PlaneGeometry(s, s).rotateX(-0.5 - rnd(i + 9) * 1.1).rotateY(a + rnd(i + 20)).translate(Math.cos(a) * d * 0.95, 0.42 + rnd(i + 44) * 0.13, Math.sin(a) * d * 0.95);
+    const n = g.attributes.normal; for (let k = 0; k < 4; k++) n.setXYZ(k, 0, 1, 0);
+    out.push(g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12).fill(0.4 + rnd(i + 3) * 0.45), 3)) as THREE.BufferGeometry);
+  }
+  return mergeGeometries(out);
+};
+/** Bus shelter, open towards +x, running along z: steel frame, slim curved-edge roof, slatted bench, advertising case, stop flag. */
+const shelter = () => {
+  const steel = 0x3a3f46, light = 0x8c949b, dark = 0x1c1f24, out: THREE.BufferGeometry[] = [], add = (g: THREE.BufferGeometry, c: number) => out.push(paint(g, c));
+  for (const z of [-2.4, 0.72, 2.4]) { add(new RoundedBoxGeometry(0.1, 2.6, 0.1, 2, 0.02).translate(-0.55, 1.3, z), steel); add(new THREE.CylinderGeometry(0.1, 0.12, 0.05, 14).translate(-0.55, 0.025, z), dark); add(rod(V(-0.52, 2.25, z), V(0.35, 2.58, z), 0.025, 8), steel); }
+  add(new RoundedBoxGeometry(1.7, 0.07, 5.4, 2, 0.03).translate(0.05, 2.63, 0), 0x2a2e34); add(new RoundedBoxGeometry(1.8, 0.13, 5.5, 3, 0.06).translate(0.05, 2.72, 0), 0x59626a); add(box(0.012, 0.05, 5.3, 0.956, 2.72, 0), light);
+  for (const y of [0.3, 1.25, 2.3]) add(box(0.05, 0.045, 3.1, -0.55, y, -0.84), steel); // rails that hold the glass
+  for (let i = 0; i < 5; i++) add(new RoundedBoxGeometry(0.066, 0.035, 2.3, 1, 0.01).translate(-0.4 + i * 0.078, 0.47, -0.8), [0x8a6a48, 0x7c5c3c, 0x94734f][i % 3]);
+  for (const z of [-1.7, -0.8, 0.1]) { add(rod(V(-0.25, 0, z), V(-0.25, 0.43, z), 0.03, 10), dark); add(box(0.4, 0.03, 0.05, -0.25, 0.435, z), dark); }
+  for (const z of [-1.25, -0.35]) add(new THREE.TorusGeometry(0.11, 0.013, 6, 14, Math.PI).translate(-0.25, 0.49, z), light); // armrests
+  add(new RoundedBoxGeometry(0.17, 2.12, 1.52, 2, 0.03).translate(-0.45, 1.27, 1.55), 0x22262c); for (const z of [1.05, 2.05]) add(box(0.1, 0.24, 0.08, -0.45, 0.12, z), dark);
+  add(new THREE.CylinderGeometry(0.04, 0.045, 2.95, 12).translate(0.7, 1.475, 3.4), light); add(new THREE.CylinderGeometry(0.11, 0.13, 0.06, 16).translate(0.7, 0.03, 3.4), dark); add(new THREE.SphereGeometry(0.05, 10, 8).translate(0.7, 2.96, 3.4), light);
+  add(new RoundedBoxGeometry(0.56, 1.0, 0.035, 2, 0.015).translate(0.4, 2.28, 3.4), 0x2b3036);
+  return mergeGeometries(out);
+};
+/** Cast-iron street lamp: stepped and fluted foot, collars, scrolled bracket, a shade over each globe. */
+const lampPost = () => {
+  const foot = new THREE.LatheGeometry(([[0.25, 0], [0.25, 0.06], [0.215, 0.1], [0.2, 0.16], [0.17, 0.2], [0.165, 0.62], [0.19, 0.66], [0.19, 0.7], [0.13, 0.76], [0.1, 0.92], [0.12, 0.96], [0.12, 1.0], [0.082, 1.06], [0.066, 2.2], [0.055, 5.4], [0.085, 5.46], [0.085, 5.52], [0.05, 5.6], [0.045, 6.3], [0.07, 6.36], [0.02, 6.7], [0, 6.74]] as const).map(([x, y]) => new THREE.Vector2(x, y)), 16);
+  const p = foot.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y > 0.18 && y < 0.64 && i % 2) { p.setX(i, p.getX(i) * 0.9); p.setZ(i, p.getZ(i) * 0.9); } } foot.computeVertexNormals();
+  return mergeGeometries([foot, ...[-1, 1].flatMap((k) => [
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0, 5.7, 0), V(k * 0.2, 5.78, 0), V(k * 0.42, 6.05, 0), V(k * 0.5, 6.4, 0), V(k * 0.62, 6.56, 0), V(k * 0.62, 6.44, 0)]), 16, 0.024, 6),
+    new THREE.TorusGeometry(0.1, 0.014, 5, 16, 5).rotateZ(k > 0 ? 0.4 : 1.2).translate(k * 0.2, 5.98, 0),
+    new THREE.LatheGeometry([new THREE.Vector2(0.24, 6.36), new THREE.Vector2(0.2, 6.41), new THREE.Vector2(0.08, 6.47), new THREE.Vector2(0.03, 6.52)], 16).translate(k * 0.62, 0, 0)])]);
+};
 /** Signal pole on the kerb; the arm reaches over the road along +x... heads look down +z. */
 const signalPole = () => mergeGeometries([rod(V(0, 0, 0), V(0, 6, 0), 0.11, 8, 0.08), rod(V(0, 5.7, 0), V(4, 5.95, 0), 0.07, 6, 0.045), box(0.42, 1.22, 0.2, 3.6, 5.8, 0), box(0.42, 1.22, 0.2, 0.05, 3.3, 0.14), new THREE.CylinderGeometry(0.2, 0.22, 0.4, 8).translate(0, 0.2, 0)].map((g) => (g.index ? g.toNonIndexed() : g)));
 
@@ -434,7 +473,21 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     else if (cell > 0.45) benches.push({ x, z, r: (j % 2) * 1.5708 });
   }
 
-  const metal = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.6 }), parts = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.6 }), parts = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.12 });
+  parts.onBeforeCompile = (sh) => { // brown parts are timber, dull grey ones granite: grain and speckle in place of flat colour
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO, vON;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = position; vON = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vO, vON;
+      float ph(vec3 p) { p = fract(p * vec3(.1031, .1130, .0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+      float pn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec2 e = vec2(0., 1.);
+        return mix(mix(mix(ph(i), ph(i + e.yxx), f.x), mix(ph(i + e.xyx), ph(i + e.yyx), f.x), f.y), mix(mix(ph(i + e.xxy), ph(i + e.yxy), f.x), mix(ph(i + e.xyy), ph(i + e.yyy), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 c = vColor.rgb; float hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, .01), px = length(fwidth(vO));
+        float wood = step(.6, sat) * step(c.b, c.g) * step(c.g, c.r * .75) * step(.08, c.r) * step(c.r, .4), rock = step(sat, .2) * step(.1, hi) * step(hi, .24);
+        bool alongX = abs(vO.z) > abs(vO.x) && abs(vO.z) > .8; vec3 q = alongX ? vO : vO.zyx; // boards run round the rim, or along the seat
+        if (wood > .5) { float g = pn(q * vec3(2.5, 60., 70.)) * .6 + pn(q * vec3(6., 140., 160.)) * .4; diffuseColor.rgb *= mix(1., .55 + .85 * g, smoothstep(.03, .006, px)); }
+        if (rock > .5) { float g = pn(vO * 190.) * .55 + pn(vO * 70.) * .45; diffuseColor.rgb *= mix(1., .5 + g, smoothstep(.012, .002, px)) * (.85 + .3 * pn(vO * 5.)); } }`);
+  };
   place(lampItems, lampPost(), metal, { d1: 420 });
   place(lampItems, mergeGeometries([-1, 1].map((k) => new THREE.SphereGeometry(0.2, 12, 8).scale(1, 0.8, 1).translate(k * 0.62, 6.22, 0))), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.2) }));
   const leaf = leafTexture();
@@ -471,6 +524,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   place(trees, crown(460, 0.82), leaves, { far: crown(130, 1.35), d0: 45 });
   place(trees, new THREE.CircleGeometry(0.75, 4, Math.PI / 4).rotateX(-Math.PI / 2), pitMaterial(), { ground: -12.5, d1: 160 });
   place(planters, planter(), parts, { d1: 200, dry: true });
+  place(planters, cover(), leaves, { d1: 90, dry: true });
   place(benches, bench(), parts, { d1: 160, dry: true });
   place(benches, box(0.34, 0.03, 1.2, 0, 0.36, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.3, 0.7) }), { d1: 160 });
   place([...benches, ...planters], new THREE.PlaneGeometry(5.4, 5.4).rotateX(-Math.PI / 2), glowMaterial(0xffb060, 0.2), { ground: -13, d1: 260 });
@@ -526,6 +580,23 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     const g = new THREE.PlaneGeometry(1.36, 1.9).rotateY(Math.PI / 2).translate(-0.36, 1.27, 1.55), uv = g.attributes.uv;
     for (let k = 0; k < 4; k++) uv.setXY(k, ((i % 2) + 0.18 + uv.getX(k) * 0.64) / 2, ((i > 1 ? 0 : 1) + uv.getY(k)) / 2);
     place(shelters.filter((_, k) => k % 4 === i), g, adMat, { d1: 300 });
+  }
+  { // glass back with a route map on it, and the flag that names the lines
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0x9fb6c4, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 4 });
+    place(shelters, mergeGeometries([box(0.015, 1.98, 3.02, -0.55, 1.3, -0.84), box(0.9, 1.9, 0.015, -0.1, 1.3, -2.42)]), glass, { d1: 140, dry: true });
+    const sheet = canvas(1024, 512, (g) => {
+      const f = '"PingFang SC", "Microsoft YaHei", sans-serif'; g.fillStyle = '#f3f5f4'; g.fillRect(0, 0, 1024, 512); g.textBaseline = 'middle';
+      g.fillStyle = '#0d5aa8'; g.fillRect(0, 0, 640, 74); g.fillStyle = '#fff'; g.font = `800 40px ${f}`; g.textAlign = 'left'; g.fillText('公交线路图', 26, 39); g.font = `500 22px ${f}`; g.fillText('BUS ROUTES', 262, 41);
+      [['37路', '#d6352b', ['十六铺', '新开河路', '延安东路', '福州路', '南京东路', '北京东路', '外白渡桥']], ['55路', '#1b8a4a', ['东昌路', '老码头', '新开河路', '广东路', '九江路', '四川路桥', '天潼路']], ['夜宵15路', '#e08a12', ['人民路', '金陵东路', '外滩', '汉口路', '滇池路', '圆明园路', '虎丘路']]].forEach(([n, c, st], i) => {
+        const y = 128 + i * 134; g.fillStyle = c as string; g.fillRect(22, y - 30, 118, 44); g.fillStyle = '#fff'; g.font = `800 27px ${f}`; g.textAlign = 'center'; g.fillText(n as string, 81, y - 7, 108); g.fillStyle = c as string; g.fillRect(168, y - 11, 440, 8);
+        (st as string[]).forEach((q, k) => { const x = 178 + k * 70; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y - 7, 10, 0, 7); g.fill(); g.strokeStyle = c as string; g.lineWidth = 5; g.stroke(); g.fillStyle = '#222'; g.font = `600 17px ${f}`; [...q].forEach((h, m) => g.fillText(h, x, y + 19 + m * 18)); });
+      });
+      g.fillStyle = '#0d5aa8'; g.fillRect(656, 0, 288, 512); g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = `900 92px ${f}`; g.fillText('公交', 800, 82); g.font = `600 34px ${f}`; g.fillText('BUS STOP', 800, 154); g.fillRect(684, 186, 232, 4);
+      [['37', '#d6352b'], ['55', '#1b8a4a'], ['夜15', '#e08a12']].forEach(([n, c], i) => { g.fillStyle = c; g.fillRect(684, 212 + i * 94, 232, 78); g.fillStyle = '#fff'; g.font = `900 56px ${f}`; g.fillText(n + '路', 800, 254 + i * 94, 210); });
+    });
+    const cut = (g: THREE.BufferGeometry, x0: number, x1: number) => { const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, x0 + (x1 - x0) * uv.getX(k)); return g; };
+    place(shelters, mergeGeometries([cut(new THREE.PlaneGeometry(1.1, 0.88).rotateY(Math.PI / 2).translate(-0.535, 1.72, -0.75), 0, 0.625), ...[0, Math.PI].map((a) => cut(new THREE.PlaneGeometry(0.52, 0.94).rotateY(a).translate(0.4, 2.28, 3.4 + (a ? -0.0185 : 0.0185)), 0.6406, 0.9219))]),
+      new THREE.MeshBasicMaterial({ map: sheet, color: 0x9a9a98 }), { d1: 160, dry: true });
   }
   place(shelters, box(0.1, 0.02, 4.8, 0.1, 2.56, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.4, 2.6) }), { d1: 300 });
   place(shelters, new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), glowMaterial(0xcfe0ff, 0.16), { ground: -13, d1: 300 });
