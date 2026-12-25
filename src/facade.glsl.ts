@@ -27,7 +27,7 @@ float scallop(float u, float h, float gap){ float d = (fract(u / gap) - .5) * ga
 float folkLod = 0.; // set once per pixel: the lookups sit inside loops, where the card cannot work it out
 vec4 folk(vec2 uv){ vec4 c = textureLod(tFolk, vec2(uv.x, 1. - uv.y), folkLod); c.a = smoothstep(.3, .6, c.a); return c; }
 // q: metres from the axis and above the floor. Rows: 0 facing us, 1 turned away, 2 seated in profile, looking left.
-vec4 person(vec2 q, float row, float id){ if (abs(q.x) > .465 || q.y < .01 || q.y > (row > 1.5 ? 1.42 : 1.88)) return vec4(0.);
+vec4 person(vec2 q, float row, float id){ if (abs(q.x) > .465 || q.y < .01 || q.y > (row > 1.5 ? 1.52 : 1.88)) return vec4(0.);
   return folk(vec2((floor(fract(id * 7.13) * 8.) + .5 + q.x / .95) / 8., (row + 1. - q.y / 1.9) / 4.)); }
 vec4 rail(vec2 q, float id){ if (q.y < 0. || q.y > 1.) return vec4(0.); return folk(vec2((clamp(fract(q.x / 2.), .01, .99) + (id > .62 ? 1. : 0.)) * .5, .75 + (1. - q.y) * .123)); } // 2 x 1 m of clothes or folded things
 vec4 shelf(vec2 q, float id){ return folk(vec2((clamp(fract(q.x / 1.74), .005, .995) + step(.5, id)) * .5, .876 + (1. - fract(q.y)) * .123)); } // groceries, one board per unit of y
