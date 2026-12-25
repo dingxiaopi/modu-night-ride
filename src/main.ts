@@ -804,6 +804,7 @@ function driveCop(c: Car, dt: number) {
   const steer = steerTo(c, tx, tz);
   const want = d < 9 && !player.car ? 0 : (22 + wanted * 4) * (1 - 0.65 * Math.abs(steer));
   moveCar(c, clamp(want - c.v, 0, 1), steer, c.v > want + 3, dt);
+  if (Math.abs(c.v) > 1.5) for (const e of [1.4, -1.4]) street.knock(c.x + Math.sin(c.h) * e, c.z + Math.cos(c.h) * e, c.h, c.v, SPECS.police.r); // bikes and bins fly
 }
 
 /** Knocked off: the rider lies in the road for a while and the scooter stays where it stopped. */
@@ -1297,7 +1298,7 @@ function carLamps() {
     const cold = ['ev', 'm3', 'my', 'police'].includes(c.kind), p = c.kind === 'ebike' ? (c === player.car ? 1.9 : 1) : 1.35;
     list.push({ ...at(L - 0.3), kind: 0, size: 1, color: cold ? [p * 0.9, p * 0.97, p * 1.1] : [p, p * 0.9, p * 0.7] });
     list.push({ ...at(-L - 0.9), kind: 1, size: c.brake?.visible ? 5 : 2.6, color: c.brake?.visible ? [0.75, 0.035, 0.018] : [0.3, 0.012, 0.006] });
-    if (c.driver === 'cop' && wanted) { const red = Math.sin(time.value * 14) > 0; list.push({ ...at(0), kind: 1, size: 16, color: red ? [2.4, 0.08, 0.1] : [0.1, 0.3, 2.8] }); }
+    if (c.driver === 'cop' && wanted) { const red = Math.sin(time.value * 14) > 0; list.push({ ...at(0), kind: 1, size: 16, color: red ? [1.3, 0.05, 0.06] : [0.06, 0.18, 1.5] }); }
   }
   return list;
 }

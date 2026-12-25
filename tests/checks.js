@@ -147,3 +147,23 @@ export function deliveries(n = 6) {
   }
   return out;
 }
+
+/** Gets off beside the balustrade facing both ways, sprints at the river, then rides at it. Nobody may end up in the water. */
+export async function river(every = 9) {
+  const g = G(), { water } = await (await fetch('/map.json')).json(), wet = (o) => water.some((r) => inside(o.x, o.z, r)), out = { spots: 0, off: 0, run: 0, sail: 0 };
+  g.peds.length = 0;
+  for (const v of g.street.views.filter((_, i) => i % every === 0)) {
+    out.spots++;
+    const c = g.cars.find((q) => q.kind === 'ebike' && q.driver !== 'ai'), clear = () => { for (const o of g.cars) if (o !== c && Math.hypot(o.x - v.x, o.z - v.z) < 12) o.x += 200; };
+    for (const s of [1, -1]) {
+      if (g.player.car) { g.player.car.v = 0; g.toggleCar(); }
+      Object.assign(c, { x: v.x, z: v.z, h: v.h + (s * Math.PI) / 2, v: 0, driver: 'none' }); g.player.x = v.x - Math.sin(v.h); g.player.z = v.z - Math.cos(v.h);
+      clear(); g.toggleCar(); g.step(1 / 60); if (!g.player.car) continue;
+      g.toggleCar(); g.step(1 / 60); if (wet(g.player)) out.off++;
+      g.view(v.h + Math.PI, 0.1); g.keys.add('KeyW'); g.keys.add('ShiftLeft'); for (let i = 0; i < 60; i++) g.step(1 / 20); g.keys.clear(); if (wet(g.player)) out.run++;
+    }
+    Object.assign(c, { x: v.x - Math.sin(v.h) * 3, z: v.z - Math.cos(v.h) * 3, h: v.h, v: 0 }); Object.assign(g.player, { x: c.x, z: c.z }); if (!g.player.car) g.toggleCar();
+    if (g.player.car) { g.player.car.v = 23; g.keys.add('KeyW'); for (let i = 0; i < 40; i++) g.step(1 / 20); g.keys.clear(); if (wet(g.player.car)) out.sail++; g.player.car.v = 0; }
+  }
+  return out;
+}

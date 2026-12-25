@@ -16,6 +16,8 @@ npm run map                         # 重新生成 public/map.json
 ```
 线上地址是 `https://modu.aibibi.app`，用 `npm run deploy` 发布，配置在 `wrangler.jsonc`。`aibibi.app` 主域名是另一个网站，不要改动。发布前先征得所有者同意。
 
+车辆和外滩石构件用 Blender 建模：改 `scripts/vehicles/build-*.py` 或 `scripts/bund/build-bund.py`，再运行 `scripts/pack-vehicles.sh [bus|scooter|bike|bund]`，成品在 `public/vehicles`、`public/city`。
+
 重新转换人物需要 Blender：`Blender -b -P scripts/build-people.py -- <Rocketbox 素材目录> data/people`，再运行 `scripts/pack-people.sh` 压缩到 `public/people`。
 
 贴图原件在 `data/tex`，用 `scripts/pack-textures.html` 压缩到 `public/tex`；店铺客人图 `public/tex/folk.webp` 由 `scripts/folk.html` 生成。不要直接改 `public/` 里的压缩版。
@@ -34,8 +36,12 @@ npm run map                         # 重新生成 public/map.json
 | `src/river.ts` | 船和尾迹，`buildRiver()` 返回每帧更新函数 |
 | `src/street.ts` | 街道设施、信号灯、近远细节切换、可撞飞物件 |
 | `src/cars.ts` | 车身形状 `SHAPES`、车漆着色器、车轮 |
+| `src/vehicles.ts` | 读取 Blender 模型，`vehiclePart('文件/部件')` 取几何体 |
+| `src/stonework.ts` | 外滩老楼的立体窗套、阳台、檐口托架；海关钟楼、浦发穹顶、门廊石柱 |
+| `src/kerb.ts` | 路沿石 |
+| `src/phone.ts` | 路人手里的手机和三种屏幕画面 |
 | `src/models.ts` | 车辆参数 `SPECS`、骑手配色 `LIVERIES`、人物加载和动作 |
-| `src/scooter.ts` | 外卖电瓶车 |
+| `src/scooter.ts` | 外卖电瓶车：装配模型、保温箱和印刷图案 |
 | `src/sound.ts` | 全部合成音效，`createSound()` 返回每帧更新函数和各种提示音 |
 | `src/waibaidu.ts` | 外白渡桥 |
 | `src/orders.ts` | 订单种类、计费、口碑、配件、顾客评价 |
@@ -65,12 +71,17 @@ npm run map                         # 重新生成 public/map.json
 
 - `city.ts` 的 `fuse()` 会合并静态小网格。会动、会隐藏的网格要起名字，否则可能被并掉；实例化网格已排除。
 - 玩家在隧道里时 `me()` 是隧道坐标，凡是要在城市地图上定位的地方用 `onMap()`。
+- 公交车的座位、方向盘和车头曲线在 `src/bus.ts` 与 `scripts/vehicles/build-bus.py` 各有一份，改动时两边同步。
+- `src/stonework.ts` 的窗格尺寸必须与 `facade.glsl.ts` 的样式 3 一致，否则窗套和窗户对不上。
+- 江水边界用 `sunk(x, z)` 判断（桥面不算水里）；任何会移动玩家、车或行人的新代码之后都由 `main.ts` 的 `ashore()` 兜底。
 - 长度超过轿车的车辆：间距用 `long()`，碰撞圆用 `hubs()`。
 
 - 远处隐藏或简化模型时按镜头距离 `camDist()` 判断，不要用玩家距离 `distMe()`：拍照模式的镜头会飞离玩家。
 - 结伴的行人由 `leads` 的一方带路，另一方跟随；挪动或打散时用 `placePed()`、`join()`，不要只改其中一人。
 
 ## 踩过的坑
+- Blender 烘焙光照只认面的正面：开口的薄片要自己保证朝外，封闭的部件由 `kit.py` 的 `object(fix=True)` 翻正，否则烘出来是黑的。
+- 人的手贴住物体用 `models.ts` 的 `clasp()`（握杆）和 `lay()`（摆手形），不要只用 `reach()`，它不管手掌朝向。
 - 渲染器用反向深度（`reversedDepthBuffer`），远处的面才不会互相闪烁。three 自带的 `Reflector` 与它不兼容，倒影用 `src/mirror.ts`；相机不能用裸的 `THREE.Camera`。
 - 后期处理会关掉自动清屏，自己往贴图里渲染前要先 `renderer.clear()`。
 - 画面缓冲的宽高必须是整数，否则每帧都会重新分配，明显变慢。
@@ -116,6 +127,7 @@ await c.peds();     // wet 应为 0
 c.traffic();        // nan 应为 0，longStuck 一般 0–3
 c.posts();          // 应全部挡住
 c.crossings();      // late、nan 应为 0，maxWait 不超过 26；againstLight 含擦过斑马线边缘的路人，不必为 0
+c.river();         // off、run、sail 应全为 0
 await c.perf();     // 只用于同机新旧对比
 c.deliveries(6);    // 会移除行人；done 应全部为 true
 ```

@@ -63,5 +63,5 @@ function build() {
   ]);
   return { mat: screens(), geo: { chat: make('chat'), upright: make('upright'), sideways: make('sideways') } };
 }
-export function makePhone() { kit ??= build(); return new THREE.Mesh(kit.geo.chat, kit.mat); }
+export function makePhone() { kit ??= build(); const m = new THREE.Mesh(kit.geo.chat, kit.mat); m.name = 'phone'; return m; }
 export function showOn(phone: THREE.Mesh, s: Screen) { phone.geometry = kit!.geo[s]; }

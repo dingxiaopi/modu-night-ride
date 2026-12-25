@@ -163,9 +163,10 @@ export const SHOTS = {
     clock = 0; keep(); lens(48); guest.m.group.visible = false; const see = [...pic(0, 1.55, 2), ...pic(0, 1.5, 0)]; for (let i = 0; i < 3; i++) { guest.x += 50; g.tick(1e-4, see); keep(); }
     const R = g.renderer.domElement, h = R.height * 0.9, w = h * 268 / 584; screen.getContext('2d').drawImage(R, (R.width - w) / 2, (R.height - h) / 2, w, h, 0, 0, 268, 584);
     for (let i = 0; i < 30; i++) { keep(); g.tick(1 / 30, [...pic(0, 1.5, 5), ...pic(0, 1.5, 0)]); }
-    let phone; guest.m.group.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && /Hand/.test(o.parent.name)) phone = o; });
+    let phone; guest.m.group.traverse((o) => { if (o.name === 'phone') phone = o; });
+    { const x = screen.getContext('2d'); x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(0, 0, 268, 40); x.fillRect(0, 474, 268, 110); x.fillStyle = '#fff'; x.beginPath(); x.arc(134, 534, 27, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 4; x.beginPath(); x.arc(134, 534, 35, 0, 7); x.stroke(); }
     const map = new THREE.CanvasTexture(screen); map.colorSpace = THREE.SRGBColorSpace;
-    const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.067, 0.146).translate(0, 0, 0.0064), new THREE.MeshBasicMaterial({ map })); phone.add(pane);
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.069, 0.15).translate(0, 0, 0.0054), new THREE.MeshBasicMaterial({ map })); phone.add(pane);
     after = (x, t) => { const b = burst(t - 1.75); g.renderer.toneMappingExposure = EXPOSURE * (1 + b * 1.4); if (!b) return; const p = phone.getWorldPosition(new THREE.Vector3()).project(camera), X = (p.x + 1) / 2 * W, Y = (1 - p.y) / 2 * H, q = x.createRadialGradient(X, Y - 60, 0, X, Y - 60, 1100); q.addColorStop(0, `rgba(255,255,255,${b})`); q.addColorStop(0.12, `rgba(240,246,255,${b * 0.75})`); q.addColorStop(1, 'rgba(220,232,255,0)'); x.fillStyle = q; x.fillRect(0, 0, W, H); };
     return (t, k) => { clock = 3 + t; keep(); const e = soft(k), [m, n] = hand(t); lens(mix(36, 33, e)); return [...pic(mix(0.68, 0.56, e) + m, 1.68 + n, mix(3.25, 3.0, e)), ...pic(0.14 + m, 1.52 + n, 0.6)]; };
   } },
@@ -191,6 +192,7 @@ export const SHOTS = {
   } },
   around: { secs: 4.5, setup() { const go = ride(bundS(), 235, 9.5, 4.5); return follow(go, [[1.4, 1.1, 4.6], [-3, 1.3, 3.2], [-4.2, 1.7, -0.8], [-1.6, 2.1, -5]], [[0, 1.2, 0], [0, 1.2, 0], [0, 1.3, 0.6], [0, 1.6, 5]], [44, 52]); } },
   crane: { secs: 5.5, setup() { const go = ride(bundS(), 492, 9.5, 5.5); clear(bundS(), 440, 560, 9); return follow(go, [[-0.8, 1.2, -4.2], [-0.5, 3.4, -7], [1, 15, -12], [3, 34, -14]], [[0, 1.5, 6], [-1.5, 2.4, 9], [-26, 12, 18], [-130, 48, 6]], [50, 56], 0.8); } },
+  clock: { secs: 4.5, setup() { scene(); return fly([[-1058, 9, 34], [-1056, 17, 2], [-1060, 38, -44]], [[-1098, 17, 10], [-1100, 33, -34], [-1101, 57, -71]], [50, 42], 0.7); } },
   bus: { secs: 4, setup() { const { go, at } = busRide(4); return (t, k) => { go(t); const p = at(t), e = soft(k); lens(mix(40, 46, e)); return [...by(p, ...curve([[-7.4, 1.75, -3.5], [-7, 1.7, 1.5], [-6.4, 1.6, 8]], e)), ...by(p, ...curve([[0, 1.6, -1.5], [0, 1.6, 1.5], [0, 1.6, 2.5]], e))]; }; } },
   market: { secs: 4.5, setup() { // he waits at the counter, bag in hand
     const cam = market(5, [[-9, 2.7, 1.7], [-3.4, 2.6, 1.62], [2.2, 3.1, 1.55]], [[-5, 0, 1.35], [0.4, 0.2, 1.3], [1.3, 0.7, 1.3]], [54, 44]), s = g.street.stalls[5], S = Math.sin(s.r), K = Math.cos(s.r), w = (x, z) => ({ x: s.x + x * K + z * S, z: s.z - x * S + z * K });
