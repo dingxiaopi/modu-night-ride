@@ -1,4 +1,6 @@
 // Builds the static city: facades, landmarks, ground, river and street furniture.
+import { GROUND_LAYER } from './layers';
+import { columnShape, landmark, Stonework } from './stonework';
 import * as THREE from 'three';
 import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
 import { Mirror } from './mirror';
@@ -12,7 +14,7 @@ import { tex } from './load';
 import { rain } from './rain';
 import { buildStreet, type Street } from './street';
 
-export const GROUND_LAYER = 1; // hidden from the mirror camera
+export { GROUND_LAYER };
 export const FOG = new THREE.Color(0x141a30);
 export const FOG_DENSITY = 0.00055;
 export const time = { value: 0 };
@@ -323,24 +325,13 @@ function addLandmarks(map: CityMap, f: Facades, scene: THREE.Object3D) {
     const at2 = (u: number, d: number): P2 => [m[0] + t[0] * u + o[0] * d, m[1] + t[1] * u + o[1] * d];
     const slab = (y0: number, y1: number, d: number, style = 'stone') => f.loft([y0, y1].map((y) => ({ y, p: [at2(-half, -0.2), at2(half, -0.2), at2(half, d), at2(-half, d)] })), style, 0.05);
     slab(0, 5.3, 2.1); slab(top, top + 1.5, 2.1); slab(top + 1.5, top + 2, 2.6);
-    const H = top - 5.3, mat = lit(0x9a8a70, 1.5, 16, 5.3, H);
-    for (let i = 0; i < count; i++) {
-      const p = at2((i - (count - 1) / 2) * gap * sc2, 1.2);
-      lathe([[1.0, 0], [1.0, 0.35], [0.8, 0.55], [0.76, 0.7], [0.74, H * 0.4], [0.62, H - 1], [0.72, H - 0.8], [0.95, H - 0.25], [0.95, H]], 20, mat, p[0], 5.3, p[1]);
-    }
+    const shape = columnShape(top - 5.3), mat = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(1.35, 0.9, 0.52) }), turn = Math.atan2(o[0], o[1]);
+    for (let i = 0; i < count; i++) { const p = at2((i - (count - 1) / 2) * gap * sc2, 1.2), q = new THREE.Mesh(shape, mat); q.position.set(p[0], 5.3, p[1]); q.rotation.y = turn; scene.add(q); }
   };
   const custom = at('上海海关');
   if (custom) {
-    const c: P2 = [custom.east - 11, custom.c[1]], sq = (w: number, y0: number, y1: number, style = 'bund') => f.loft([y0, y1].map((y) => ({ y, p: rot(rect(w, w), c, BUND) })), style, 0.3);
-    const lip = (w: number, y: number, out = 0.7) => f.ledge(rot(rect(w, w), c, BUND), y, y + 1.2, out, 'stone', 0.3);
-    sq(8.2, 30, 44); lip(8.2, 43); sq(6.8, 44, 52); lip(6.8, 51); sq(6.6, 52, 65, 'stone'); lip(6.6, 64, 0.9);
-    for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { // corner turrets round the belfry
-      const p = rot([[x * 5.7, z * 5.7]], c, BUND)[0];
-      f.loft([{ y: 65, p: rot(rect(0.9, 0.9), p, BUND) }, { y: 69, p: rot(rect(0.8, 0.8), p, BUND) }, { y: 71.5, p: rot(rect(0.1, 0.1), p, BUND) }], 'stone', 0.3);
-    }
-    sq(4.7, 65, 73, 'stone'); lip(4.7, 72, 0.6); sq(3.5, 73, 78, 'stone'); lip(3.5, 77, 0.5);
-    f.loft([{ y: 78, p: rot(rect(2.4, 2.4), c, BUND) }, { y: 82, p: rot(rect(1.9, 1.9), c, BUND) }, { y: 85, p: rot(rect(0.2, 0.2), c, BUND) }], 'stone', 0.3);
-    lathe([[0.12, 0], [0.05, 8]], 6, new THREE.MeshStandardMaterial({ color: 0x999999 }), c[0], 85, c[1]);
+    const c: P2 = [custom.east - 14.5, custom.c[1]];
+    landmark(scene, 'tower', c, 0, -BUND);
     const cv = document.createElement('canvas'), q = cv.getContext('2d')!;
     cv.width = cv.height = 512; q.translate(256, 256);
     let shown = -1;
@@ -369,14 +360,7 @@ function addLandmarks(map: CityMap, f: Facades, scene: THREE.Object3D) {
   const bank = at('上海浦东发展银行');
   if (bank) {
     const c: P2 = [bank.east - 22, bank.c[1]], y = bank.b.h;
-    f.loft([y, y + 3].map((v) => ({ y: v, p: rot(rect(12.5, 12.5), c, BUND) })), 'stone', 0.7);
-    f.loft([y + 3, y + 10].map((v) => ({ y: v, p: circle(8.6, c) })), 'stone', 0.7);
-    const col = lit(0x9a8a70, 1.6, 8, y + 3, 7);
-    for (let i = 0; i < 20; i++) { const p = circle(9.7, c, 20)[i]; lathe([[0.55, 0], [0.42, 0.5], [0.36, 5.6], [0.55, 6.1]], 10, col, p[0], y + 3, p[1]); }
-    f.ledge(circle(9.4, c), y + 9, y + 10.4, 1.1, 'stone', 0.7);
-    const R = 9.6, pts: number[][] = []; for (let i = 0; i <= 22; i++) { const t = (i / 22) * 1.44; pts.push([Math.cos(t) * R, Math.sin(t) * R * 1.12]); }
-    lathe(pts, 64, lit(0xa07c4c, 1.7, 24, y + 10, 12), c[0], y + 10.4, c[1]);
-    lathe([[1.7, 0], [1.7, 0.5], [1.2, 0.6], [1.1, 2.8], [1.5, 3], [1.3, 3.6], [0.5, 4.6], [0.1, 5], [0.05, 8]], 16, lit(0xb09060, 1.7, 8, y + 20, 8), c[0], y + 20.9, c[1]);
+    landmark(scene, 'dome', c, y, -BUND);
     portico(bank.b.p, 6, 4.4, 20);
   }
   const peace = at('和平饭店');
@@ -443,6 +427,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     const root = nested.get(b.id) ?? b.id;
     nested.set(b.id, root); nested.set(a.id, root);
   }
+  const relief = new Stonework(), old = map.buildings.filter((b) => b.m < 4 && b.p[0][0] < -300).map((b) => { const xs = b.p.map((p) => p[0]), zs = b.p.map((p) => p[1]); return { b, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; });
   for (const b of map.buildings) {
     const seed = (b.id % 9973) / 9973, size = Math.abs(area(b.p));
     // party walls coincide in the source data; a tiny per-building inset stops them flickering
@@ -463,6 +448,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     if (b.m > 0) continue;
     if (b.s === 'bund' && size > 60) {
       f.ledge(b.p, 0, 0.9, 0.22, 'stone', seed);
+      relief.dress(b, seed, (x, z) => old.some((q) => q.b !== b && x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && pointIn(x, z, q.b.p)));
       f.ledge(b.p, 4.7, 5.25, 0.38, 'stone', seed);
       if (b.h > 20) f.ledge(b.p, b.h - 5.4, b.h - 4.9, 0.45, 'stone', seed);
       f.ledge(b.p, b.h - 1.1, b.h + 0.5, 0.95, 'stone', seed);
@@ -526,6 +512,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   }
   addLandmarks(map, f, scene);
   scene.add(f.mesh());
+  relief.build(scene);
   { // Beams from the rooftops during the light show: camera-facing ribbons that fan out over the river
     const at: number[][] = map.buildings.filter((b) => TOWERS[b.id] && b.h > 90).map((b) => [b.p.reduce((s, p) => s + p[0], 0) / b.p.length, b.h, b.p.reduce((s, p) => s + p[1], 0) / b.p.length]);
     at.push([411.9, 628, 272.9], [572.5, 490, 158.1], [419.3, 380, 82]);

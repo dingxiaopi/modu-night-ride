@@ -1,4 +1,4 @@
-// Vehicle meshes modelled in Blender (scripts/vehicles): plain geometries with baked vertex colours, looked up by name.
+// Meshes modelled in Blender (scripts/vehicles, scripts/bund): plain geometries with baked vertex colours, looked up by name.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -6,8 +6,8 @@ import { grab } from './load';
 
 const shelf = new Map<string, THREE.BufferGeometry>();
 /** Fetches one model; its parts then answer to `file/part`. */
-export async function loadVehicle(file: string, size: number) {
-  const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(await grab(`vehicles/${file}.glb`, size), '');
+export async function loadVehicle(file: string, size: number, folder = 'vehicles') {
+  const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(await grab(`${folder}/${file}.glb`, size), '');
   g.scene.updateMatrixWorld(true);
   g.scene.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;

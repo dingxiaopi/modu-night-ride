@@ -60,9 +60,7 @@ class Part:
         if caps and not closed: fs += [list(range(seg))[::-1], [(m - 1) * seg + k for k in range(seg)]]
         return self.add(vs, fs, color)
     def lathe(self, prof, at, color, axis='x', seg=48, colors=None):
-        """Turned shape: `prof` is [(radius, along)], optionally coloured per band."""
-        for i in range(len(prof) - 1):
-            pass
+        """Turned shape: `prof` is [(radius, along)]; faces look outwards when it runs along the axis."""
         vs = []; n = len(prof)
         for r, h in prof:
             for k in range(seg):
@@ -71,7 +69,7 @@ class Part:
         base = len(self.v); self.v += vs
         for i in range(n - 1):
             c = colors[i] if colors else color; c = srgb(c) if isinstance(c, int) else c
-            for k in range(seg): self.f.append([base + i * seg + k, base + (i + 1) * seg + k, base + (i + 1) * seg + (k + 1) % seg, base + i * seg + (k + 1) % seg]); self.c.append(c); self.s.append(True)
+            for k in range(seg): self.f.append([base + i * seg + k, base + i * seg + (k + 1) % seg, base + (i + 1) * seg + (k + 1) % seg, base + (i + 1) * seg + k]); self.c.append(c); self.s.append(True)
         return self
     def loft(self, rings, color, closed=True, caps=True):
         """Skin over rings of equal length."""
@@ -100,7 +98,16 @@ class Part:
         b = bmesh.new(); b.from_mesh(me)
         bmesh.ops.remove_doubles(b, verts=b.verts, dist=weld)
         bmesh.ops.dissolve_degenerate(b, dist=1e-6, edges=b.edges)
-        if fix: bmesh.ops.recalc_face_normals(b, faces=b.faces)
+        if fix: # closed pieces are turned to face outwards; open sheets stay as they were made
+            todo = set(b.faces)
+            while todo:
+                isle, front = set(), [todo.pop()]
+                while front:
+                    f = front.pop(); isle.add(f)
+                    for e in f.edges:
+                        for g in e.link_faces:
+                            if g in todo: todo.discard(g); front.append(g)
+                if all(len(e.link_faces) == 2 for f in isle for e in f.edges): bmesh.ops.recalc_face_normals(b, faces=list(isle))
         for e in b.edges:
             if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(sharp): e.smooth = False
         b.to_mesh(me); b.free()
