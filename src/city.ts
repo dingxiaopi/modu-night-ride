@@ -594,6 +594,8 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
       vertexShader: GLSL_VERT.replace('MIRROR', 'inverse(mat4(1.,0.,0.,0., 0.,0.,-1.,0., 0.,1.,0.,0., 0.,0.,0.,1.)) * w'),
       fragmentShader: `uniform sampler2D tDiffuse, tAsphalt, tAsphaltN, tPave, tPaveN, tGrass; uniform float time, rain; uniform vec3 fogColor; varying vec4 vM; varying vec3 vW; varying vec2 vU; ${GLSL_NOISE} ${LIGHT_PARS}
         vec3 lit(vec3 albedo) { vec3 e = lampAt(vec3(vW.x, 0., vW.z), vec3(0., 1., 0.), .1) * 6.5; e /= 1. + .28 * max(e.r, max(e.g, e.b)); vec3 q = albedo * (vec3(.46, .52, .7) + e); float m = max(q.r, max(q.g, q.b)); return q * (m > .3 ? (.3 + .32 * (1. - exp(-(m - .3) / .32))) / m : 1.); } // white paint rolls off instead of burning out
+        // road paint: rubbed off where the stones of the asphalt stand proud, more so in patches
+        float worn() { float g = dot(texture2D(tAsphalt, vW.xz / 1.9).rgb, vec3(.33)), m = dot(textureLod(tAsphalt, vW.xz / 1.9, 7.).rgb, vec3(.33)); return smoothstep(-.75, .25, (m - g) / m + noise(vW.xz * .9) * .8 - .55 + noise(vW.xz * 3.1) * .3); }
         // Mirror image, roughened by the surface normal; standing water where the noise is high.
         // rings where drops land: one drop at a time in each cell of two overlapping grids
         vec2 rings(vec2 p){ vec2 s = vec2(0.);
@@ -652,7 +654,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const lanes = map.roads.filter((r) => r.w >= 7 && !r.k.endsWith('link'));
   layer(strip(lanes, 0), -14, `if (vU.x > 90.) discard; float a = abs(vU.x);
     float dash = step(abs(mod(a, 3.3)), .14) * step(.5, a) * step(fract(vU.y / 9.), .42);
-    float mid = step(a, .1); if (dash + mid < .5) discard; float wear = smoothstep(.2, .5, noise(vW.xz * 5.) * .6 + noise(vW.xz * 23.) * .4); c = mix(vec3(.3), vec3(.34, .24, .05), mid) * mix(.35, 1., wear) * .85; c = lit(c);`);
+    float mid = step(a, .1); if (dash + mid < .5) discard; float wear = worn(); c = mix(vec3(.3), vec3(.34, .24, .05), mid) * mix(.35, 1., wear) * .85; c = lit(c);`);
 
   // ---- collision
   const walls = new Walls();
@@ -733,8 +735,8 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   }
 
   const street = buildStreet(map, scene, walls, pointIn);
-  layer(street.zebra, -13.6, 'if (fract(vU.x / .9 + .25) < .5) discard; c = vec3(.4) * mix(.4, 1., smoothstep(.2, .5, noise(vW.xz * 5.) * .6 + noise(vW.xz * 23.) * .4)); c = lit(c * .85); c += wet(.4, vec2(0.));');
-  layer(street.stops, -13.6, 'c = vec3(.36) * mix(.45, 1., smoothstep(.2, .5, noise(vW.xz * 7.))); c = lit(c * .85);');
+  layer(street.zebra, -13.6, 'if (fract(vU.x / .9 + .25) < .5) discard; c = vec3(.4) * mix(.4, 1., worn()); c = lit(c * .85); c += wet(.4, vec2(0.));');
+  layer(street.stops, -13.6, 'c = vec3(.36) * mix(.45, 1., worn()); c = lit(c * .85);');
 
   // ---- sky
   const sky = new THREE.Mesh(new THREE.SphereGeometry(4500, 32, 16), new THREE.ShaderMaterial({
