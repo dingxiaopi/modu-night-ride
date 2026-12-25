@@ -53,7 +53,10 @@ export function buildKerbs(roads: Way[], crossings: Crossing[], dry: (x: number,
   for (const t of tiles.values()) {
     const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(t.pos, 3)).setAttribute('uv', new THREE.Float32BufferAttribute(t.uv, 2)).setAttribute('color', new THREE.Float32BufferAttribute(t.col, 3));
     g.setIndex(t.idx); g.computeVertexNormals();
-    out.add(new THREE.Mesh(g, mat));
+    g.computeBoundingSphere();
+    const mid = g.boundingSphere!.center, m = new THREE.Mesh(g, mat), lod = new THREE.LOD(); // a few centimetres of stone: nothing to see from further off
+    lod.position.copy(mid); m.position.copy(mid).negate(); lod.addLevel(m, 0).addLevel(new THREE.Object3D(), 260, 0.03);
+    out.add(lod);
   }
   return out;
 }
