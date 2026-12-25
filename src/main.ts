@@ -549,12 +549,15 @@ function updateGreeters(dt: number) {
 /** Cooks and customers for the night-market stalls nearest the player. */
 const crew = Array.from({ length: 10 }, (_, i) => { const m = makePerson('civilian', undefined, i % 2 ? undefined : ['m08', 'f04', 'm01', 'f05', 'm07'][i >> 1]); scene.add(m.group); reflectWithin(m.group, 32); m.group.visible = false; return m; });
 const crewSlots = crew.map((_, i) => ({ get m() { return crew[i]; }, set m(v) { crew[i] = v; } }));
+const posts: number[] = [-1, -1, -1, -1, -1]; // the stall each cook and customer keep to; they only move on once it is out of the running
 function updateStalls(dt: number, eye: { x: number; z: number }) {
   const near = street.stalls.map((s, i) => ({ s, i, d: Math.hypot(s.x - eye.x, s.z - eye.z) })).filter((q) => q.d < 75).sort((a, b) => a.d - b.d).slice(0, 5);
+  posts.forEach((i, k) => { if (!near.some((q) => q.i === i)) posts[k] = -1; });
+  for (const q of near) if (!posts.includes(q.i)) posts[posts.indexOf(-1)] = q.i;
   crew.forEach((m, k) => {
-    const q = near[k >> 1], cook = k % 2 === 0;
+    const q = near.find((o) => o.i === posts[k >> 1]), cook = k % 2 === 0;
     m.group.visible = !!q && (cook || q.i % 3 > 0);
-    if (!m.group.visible) return;
+    if (!q || !m.group.visible) return;
     const { s, i } = q, x = cook ? -0.45 : i % 2 ? 0.35 : -0.5, z = cook ? -0.42 : 1.15, S = Math.sin(s.r), K = Math.cos(s.r);
     m.group.position.set(s.x + x * K + z * S, 0, s.z - x * S + z * K);
     m.group.rotation.set(0, s.r + (cook ? 0 : Math.PI) + Math.sin(time.value * 0.21 + i) * 0.15, 0);
