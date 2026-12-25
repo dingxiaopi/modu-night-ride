@@ -10,7 +10,7 @@ export async function grab(path: string, size = 0) {
   for (let go = 0; ; go++) {
     let mine = 0;
     try {
-      const r = await fetch(BASE + path);
+      const r = await fetch(BASE + path, { priority: path.startsWith('tex/') ? 'low' : 'auto' });
       if (!r.ok) throw new Error(`${path}: ${r.status}`);
       if (!r.body || !size) return await r.arrayBuffer();
       const parts: Uint8Array[] = [], reader = r.body.getReader();
@@ -54,7 +54,7 @@ export function tex(name: string, srgb = true, size = 0) {
 export function firstTextures() {
   for (const [name, srgb, kb] of [['asphalt_02_diff', true, 366], ['asphalt_02_nor_gl', false, 362], ['granite_tile_03_diff', true, 294], ['granite_tile_03_nor_gl', false, 95], ['leafy_grass_diff', true, 332],
     ['grey_plaster_02_diff', true, 326], ['white_sandstone_blocks_02_diff', true, 244], ['bark_platanus_diff', true, 212]] as const) tex(name, srgb, kb * 1000);
-  return Promise.all(pending);
+  return Promise.all(pending).then(() => [...textures.values()].filter((t) => t.image));
 }
 
 /** The night panorama used for reflections, unpacked from 8 bits (see scripts/pack-textures.html). Its lamps stop at 3: brighter ones blew out in windscreens. */

@@ -26,12 +26,18 @@ const params = new URLSearchParams(location.search);
 
 const button = document.getElementById('start') as HTMLButtonElement | null;
 if (button) button.disabled = true;
-let shown = 0;
-onProgress((f) => { shown = Math.max(shown, Math.floor(f * 100)); if (button) { button.textContent = `加载中 ${shown}%`; button.style.setProperty('--done', `${shown}%`); } });
+let shown = 0, building = false;
+const offline = (e: unknown): never => { if (button) { button.disabled = false; button.textContent = '网络不通，点此重试'; button.onclick = () => location.reload(); } throw e; };
+onProgress((f) => { shown = Math.max(shown, Math.floor(f * 100)); if (button && !building) { button.textContent = `加载中 ${shown}%`; button.style.setProperty('--done', `${shown}%`); } });
 const [map, sky] = await Promise.all([
-  grab('map.json', 436000).then((b) => JSON.parse(new TextDecoder().decode(b)) as CityMap), panorama(), loadPeople(), firstTextures(),
-]).catch((e) => { if (button) { button.disabled = false; button.textContent = '网络不通，点此重试'; button.onclick = () => location.reload(); } throw e; });
+  grab('map.json', 436000).then((b) => JSON.parse(new TextDecoder().decode(b)) as CityMap), panorama(), loadPeople(),
+]).catch(offline);
+const ground = firstTextures(); // the city goes up while these come in
+ground.catch(() => {});
 if (params.has('cam') || params.has('play')) await restOfCast(); // fixed views and tests want everybody in place
+
+building = true;
+if (button) { button.textContent = '搭建城市…'; await new Promise((r) => setTimeout(r, 30)); } // let it show: the next few seconds are one long stretch of work
 
 // ---- renderer
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -1320,17 +1326,44 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 { // build every shader now, including those for things not yet in sight; otherwise each new street starts with a stutter
-  if (button) button.textContent = '准备画面…';
+  const say = (f: number) => { if (button) { button.textContent = `准备画面 ${Math.round(f * 100)}%`; button.style.setProperty('--done', `${Math.round(f * 100)}%`); } }, breathe = () => new Promise((r) => setTimeout(r, 0));
+  say(0); await breathe();
   renderer.setRenderTarget(composer.readBuffer);
-  const ready = renderer.compileAsync(scene, camera);
+  let done = false;
+  renderer.compileAsync(scene, camera).then(() => { done = true; });
   renderer.setRenderTarget(null);
-  await Promise.race([ready, new Promise((r) => setTimeout(r, 6000))]);
-  // and draw everything once, out of sight, so that all the geometry is already on the graphics card
-  const put: [THREE.Object3D, boolean, boolean][] = [], tiny = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 });
-  scene.traverse((o) => { put.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
-  renderer.setRenderTarget(tiny); renderer.render(scene, camera); renderer.setRenderTarget(null); tiny.dispose();
+  for (const t0 = performance.now(); !done && performance.now() - t0 < 15000;) {
+    const all = renderer.info.programs ?? [];
+    say(0.35 * all.filter((q) => (q as unknown as { isReady(): boolean }).isReady()).length / Math.max(1, all.length));
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  // and draw everything once, out of sight, so that all of it is already on the graphics card. The first draw with a material is the
+  // slow one (the driver finishes its shader then), so those go one by one, and the page stays alive in between
+  const tiny = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 }), put: [THREE.Object3D, boolean, boolean][] = [], drawn: THREE.Object3D[] = [], mirrors: THREE.Object3D[] = [];
+  scene.traverse((o) => {
+    put.push([o, o.visible, o.frustumCulled]);
+    const draws = (o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine;
+    o.visible = !draws; o.frustumCulled = false;
+    if (draws) (o.type === 'Reflector' || 'getRenderTarget' in o ? mirrors : drawn).push(o);
+  });
+  const seen = new Set<unknown>(), program = (m: THREE.Material) => (renderer.properties.get(m) as { currentProgram?: { id: number } }).currentProgram?.id ?? m.uuid;
+  const fresh = drawn.filter((o) => { const m = [(o as THREE.Mesh).material].flat()[0], k = `${program(m)} ${m.side} ${m.blending} ${m.depthWrite}`; return !seen.has(k) && seen.add(k); }), rest = drawn.filter((o) => !fresh.includes(o));
+  const cut = (l: THREE.Object3D[], n: number) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n)), batches = [...cut(fresh, 4), ...cut(rest, 3200)];
+
+  for (const m of mirrors) m.visible = true;
+  let last = performance.now();
+  for (const [i, batch] of batches.entries()) {
+    if (batch.length > 4) for (const m of mirrors) m.visible = false;
+    for (const o of batch) o.visible = true;
+    renderer.setRenderTarget(tiny); renderer.render(scene, camera); renderer.setRenderTarget(null);
+    for (const o of batch) o.visible = false;
+    if (performance.now() - last > 60) { renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); say(0.35 + (0.65 * (i + 1)) / batches.length); await breathe(); last = performance.now(); }
+  }
+  tiny.dispose();
   for (const [o, v, f] of put) { o.visible = v; o.frustumCulled = f; }
 }
+building = false;
+for (const t of await ground.catch(offline)) renderer.initTexture(t);
 if (button) { button.disabled = false; button.textContent = '开始接单'; button.style.removeProperty('--done'); }
 
 // ---- the rest of the cast arrives during play and takes over from the stand-ins, out of the player's sight
