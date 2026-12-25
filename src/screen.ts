@@ -31,7 +31,7 @@ export function sharpOutput() {
 
 /** Keeps the picture as sharp as the machine can manage: tries more pixels while there is time to spare, and backs off if that costs smoothness. */
 export function steadyScale(start: number, most: number, resize: () => void) {
-  let scale = Math.min(start, most), top = most, good = 0, bad = 0, calm = 0;
+  let scale = Math.min(start, most), top = most, good = 0, bad = 0, calm = 0, wait = 15, tried = false;
   const set = (v: number) => { scale = v; resize(); good = bad = 0; };
   return {
     get scale() { return scale; },
@@ -40,9 +40,9 @@ export function steadyScale(start: number, most: number, resize: () => void) {
     note(fps: number, steady: boolean) {
       if (!steady) { good = bad = 0; return; }
       bad = fps < 45 ? bad + 1 : 0; good = fps > 56 ? good + 1 : 0;
-      if (++calm > 90) { calm = 0; top = Math.min(most, top + 0.25); } // whatever slowed the machine down may be over
-      if (bad >= 3 && scale > (fps < 28 ? 0.8 : 1)) { top = Math.max(fps < 28 ? 0.8 : 1, scale - 0.25); calm = 0; set(top); }
-      else if (good >= 5 && scale < top) set(Math.min(top, scale + 0.25));
+      if (++calm > wait) { calm = 0; top = Math.min(most, top + 0.25); } // whatever slowed the machine down may be over
+      if (bad >= 3 && scale > (fps < 28 ? 0.8 : 1)) { top = Math.max(fps < 28 ? 0.8 : 1, scale - 0.25); calm = 0; if (tried) wait = Math.min(900, wait * 2); tried = false; set(top); } // each failed attempt makes the next one wait longer
+      else if (good >= 5 && scale < top) { tried = true; set(Math.min(top, scale + 0.25)); }
     },
   };
 }
