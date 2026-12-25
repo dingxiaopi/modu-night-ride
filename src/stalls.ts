@@ -4,9 +4,11 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { time } from './city';
+import { crowd, type Seat } from './figures';
+import { fullCast } from './models';
 
 export interface Stall { x: number; z: number; r: number; k?: number }
-type Place = (items: Stall[], geo: THREE.BufferGeometry, mat: THREE.Material, o?: { d1?: number; dry?: boolean; ground?: number }) => void;
+type Place = (items: Stall[], geo: THREE.BufferGeometry, mat: THREE.Material, o?: { far?: THREE.BufferGeometry; d0?: number; d1?: number; dry?: boolean; ground?: number }) => void;
 const MENU: [string, string, string][] = [['炭烤生蚝', '#b3151b', '#fff1c8'], ['铁板鱿鱼', '#f2b41c', '#5a1206'], ['葱油拌面', '#0e5a3c', '#ffe9b0'], ['长沙臭豆腐', '#1a1a1e', '#ffb028'], ['砂锅馄饨', '#c8341a', '#ffffff'], ['现炒年糕', '#143c7a', '#ffe27a'], ['羊肉串', '#8a1010', '#ffd45a'], ['桂花酒酿', '#e9dcc0', '#8a2a12']];
 /** What stall number `k` sells. */
 export const dish = (k: number) => MENU[(k * 3) % MENU.length][0];
@@ -41,7 +43,13 @@ function frame([a, b]: number[]) {
   for (const [x, z] of [[2.35, 0.1], [3.75, 0.25]]) {
     g.push(box(0.75, 0.03, 0.75, x, 0.62, z, 0xc9c2b2), can(0.02, 0.02, 0.6, x - 0.28, 0.3, z - 0.28, steel, 6), can(0.02, 0.02, 0.6, x + 0.28, 0.3, z - 0.28, steel, 6), can(0.02, 0.02, 0.6, x - 0.28, 0.3, z + 0.28, steel, 6), can(0.02, 0.02, 0.6, x + 0.28, 0.3, z + 0.28, steel, 6));
     g.push(can(0.09, 0.055, 0.06, x - 0.15, 0.665, z, 0xece8e0), can(0.035, 0.035, 0.2, x + 0.18, 0.73, z - 0.12, 0x1f5a30, 10), can(0.013, 0.03, 0.08, x + 0.18, 0.87, z - 0.12, 0x1f5a30, 8));
-    for (const e of [-1, 1]) g.push(paint(new THREE.CylinderGeometry(0.13, 0.17, 0.4, 4, 1).rotateY(Math.PI / 4).translate(x, 0.2, z + e * 0.62), e > 0 ? 0xc02a22 : 0x1f5fa8));
+    for (const e of [-1, 1]) { // moulded plastic stools: dished seat, four splayed legs, a brace
+      const c = e > 0 ? 0xb0261f : 0x1d56a0, sz = z + e * 0.62;
+      g.push(paint(new RoundedBoxGeometry(0.29, 0.035, 0.29, 3, 0.016).translate(x, 0.415, sz), c), box(0.27, 0.05, 0.27, x, 0.385, sz, c), can(0.03, 0.03, 0.004, x, 0.434, sz, 0x2a1210, 10));
+      for (const a of [-1, 1]) for (const b of [-1, 1]) g.push(paint(new THREE.CylinderGeometry(0.02, 0.026, 0.4, 5).rotateZ(a * 0.09).rotateX(-b * 0.09).translate(x + a * 0.13, 0.195, sz + b * 0.13), c));
+      for (const a of [-1, 1]) g.push(box(0.26, 0.025, 0.012, x, 0.17, sz + a * 0.145, c), box(0.012, 0.025, 0.26, x + a * 0.145, 0.17, sz, c));
+    }
+    g.push(can(0.075, 0.05, 0.05, x + 0.1, 0.66, z + 0.2, 0xb8c4c8), box(0.006, 0.006, 0.22, x - 0.02, 0.665, z + 0.16, 0xc9a56a), box(0.006, 0.006, 0.22, x - 0.035, 0.665, z + 0.17, 0xc9a56a), box(0.1, 0.07, 0.1, x + 0.27, 0.67, z + 0.12, 0xd9d4c4)); // bowl, chopsticks, tissues
   }
   g.push(can(0.16, 0.13, 0.42, -1.6, 0.21, 0.2, 0x2a5a3a), can(0.15, 0.15, 0.55, -1.62, 0.28, -0.4, 0x8a8f94), box(0.5, 0.3, 0.36, 0.7, 0.16, -0.62, wood)); // bin, gas bottle, crate
   return mergeGeometries(g);
@@ -57,7 +65,17 @@ function boards() {
   return new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(0.8, 0.77, 0.7) });
 }
 
+/** People eating at the folding tables. */
+const DINERS: Seat[] = ([[2.35, 0.7, Math.PI, 0], [2.35, -0.5, 0, 1], [3.75, 0.85, Math.PI, 2], [3.75, -0.35, 0, 3]] as const).map(([x, z, h, k]) => ({ x, y: 0, z, h, pose: { clip: 'm_sit', at: k * 0.7, R: [-0.08, k % 2 ? 0.78 : 1.0, 0.36], L: [0.12, 0.72, 0.34] } }));
 export function buildStalls(at: Stall[], place: Place) {
+  fullCast.then(async () => {
+    const light = (y: number, up: number) => (0.2 + 0.12 * Math.min(1, y)) * (0.75 + 0.45 * up);
+    for (const [i, seats] of [DINERS.slice(0, 3), [DINERS[1], DINERS[2], DINERS[3]], DINERS.slice(0, 2)].entries()) {
+      const c = crowd(['m07', 'f03', 'm01', 'f05', 'm08', 'f07'], seats, light, 0.62);
+      const own = at.filter((_, k) => k % 4 === i), half = own.filter((_, k) => k % 2), others = own.filter((_, k) => !(k % 2));
+      for (const [k, l] of [half, others].entries()) place(l, await c.get(i + k * 3, true), c.mat, { far: await c.get(i + k * 3, false), d0: 14, d1: 110 });
+    }
+  });
   const wares = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide, emissive: 0xffa860, emissiveIntensity: 0.0 });
   wares.onBeforeCompile = (sh) => { // the bulbs under the awning, without a real light: strongest on the counter, gone a few metres out
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vL;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position;');

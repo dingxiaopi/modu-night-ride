@@ -161,7 +161,7 @@ export function buildBus(cast: Promise<void>) {
   group.add(new THREE.Mesh(k.shells[n % k.shells.length], coat), new THREE.Mesh(k.saloon, lit), new THREE.Mesh(k.lamps, lamp), new THREE.Mesh(k.signs[n % ROUTES.length], k.sign), glass, brake);
   cast.then(async () => {
     aboard ??= crowd(CAST, passengers(), (y, up) => (0.3 + 0.55 * THREE.MathUtils.smoothstep(y, 0.5, 2.3)) * (0.72 + 0.4 * up));
-    group.add(await aboard(n % 3));
+    group.add(await aboard.lod(n % 3));
   });
   for (const z of [FRONT, REAR]) for (const x of [-1, 1]) {
     const pivot = new THREE.Group(), w = new THREE.Mesh(k.wheel, coat);

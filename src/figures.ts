@@ -47,7 +47,7 @@ function sheet(names: string[]) {
 
 export interface Seat { x: number; y: number; z: number; h: number; pose: Pose }
 /** A crowd as one mesh per level of detail. `light` gives the brightness at a point with a given upward-facing share. */
-export function crowd(names: string[], seats: Seat[], light: (y: number, up: number) => number) {
+export function crowd(names: string[], seats: Seat[], light: (y: number, up: number) => number, warm = 0.93) {
   const map = sheet(names), mat = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide });
   const one = (s: Seat, i: number, shift: number, fine: boolean) => {
     const col = (i + shift) % names.length;
@@ -55,7 +55,7 @@ export function crowd(names: string[], seats: Seat[], light: (y: number, up: num
       g.rotateY(s.h).translate(s.x, s.y, s.z);
       const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, k = new Float32Array(p.count * 3);
       for (let j = 0; j < p.count; j++) {
-        const l = light(p.getY(j), n.getY(j)); k[j * 3] = l; k[j * 3 + 1] = l * 0.98; k[j * 3 + 2] = l * 0.93;
+        const l = light(p.getY(j), n.getY(j)); k[j * 3] = l; k[j * 3 + 1] = l * (0.5 + warm / 2); k[j * 3 + 2] = l * warm;
         const wrap = (v: number) => THREE.MathUtils.clamp(v - Math.floor(v), 0.004, 0.996);
         uv.setXY(j, (col + wrap(uv.getX(j))) / names.length, (part + wrap(uv.getY(j))) / 3);
       }
@@ -76,9 +76,10 @@ export function crowd(names: string[], seats: Seat[], light: (y: number, up: num
     if (!made.has(key)) { const g = queue.then(() => build(shift, fine)); queue = g; made.set(key, g); }
     return made.get(key)!;
   };
-  return async (shift: number) => {
+  const lod = async (shift: number) => {
     const o = new THREE.LOD().addLevel(new THREE.Mesh(await get(shift, false), mat), 16, 0.1);
     get(shift, true).then((g) => o.addLevel(new THREE.Mesh(g, mat), 0)); // the light version fills in meanwhile
     return o;
   };
+  return { lod, get, mat };
 }

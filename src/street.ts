@@ -477,7 +477,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.); }',
     fragmentShader: 'varying vec2 u; void main(){ vec2 d = smoothstep(vec2(1.), vec2(.6, .8), abs(u)); gl_FragColor = vec4(vec3(1. - .86 * d.x * d.y), 1.); }' }), { ground: -11.6, d1: 160 });
   place(hedges, hedge(), leaves, { d1: 170, dry: true });
-  place(hedges, paint(box(0.72, 0.42, 2.7, 0, 0.21, 0), 0x6c6a66), parts, { d1: 170, dry: true });
+  place(hedges, mergeGeometries([paint(box(0.7, 0.05, 2.68, 0, 0.025, 0), 0x3a3936), paint(box(0.62, 0.02, 2.62, 0, 0.385, 0), 0x17110b), paint(new RoundedBoxGeometry(0.72, 0.34, 2.7, 2, 0.02).translate(0, 0.21, 0), 0x605e5a), ...[-0.35, 0.35].map((x) => paint(new RoundedBoxGeometry(0.11, 0.07, 2.82, 2, 0.02).translate(x, 0.41, 0), 0x7d7a74)), ...[-1.355, 1.355].map((z) => paint(new RoundedBoxGeometry(0.8, 0.07, 0.11, 2, 0.02).translate(0, 0.41, z), 0x7d7a74)), ...[-0.68, 0, 0.68].flatMap((z) => [-0.362, 0.362].map((x) => paint(box(0.004, 0.3, 0.012, x, 0.21, z), 0x2a2927)))]), parts, { d1: 170, dry: true });
   const bikePaint = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.15 });
   bikePaint.onBeforeCompile = (sh) => { // only the white parts carry the fleet colour
     sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>

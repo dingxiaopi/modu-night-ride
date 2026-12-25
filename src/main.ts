@@ -547,7 +547,7 @@ function updateGreeters(dt: number) {
   }
 }
 /** Cooks and customers for the night-market stalls nearest the player. */
-const crew = Array.from({ length: 10 }, () => { const m = makePerson('civilian'); scene.add(m.group); reflectWithin(m.group, 32); m.group.visible = false; return m; });
+const crew = Array.from({ length: 10 }, (_, i) => { const m = makePerson('civilian', undefined, i % 2 ? undefined : ['m08', 'f04', 'm01', 'f05', 'm07'][i >> 1]); scene.add(m.group); reflectWithin(m.group, 32); m.group.visible = false; return m; });
 const crewSlots = crew.map((_, i) => ({ get m() { return crew[i]; }, set m(v) { crew[i] = v; } }));
 function updateStalls(dt: number, eye: { x: number; z: number }) {
   const near = street.stalls.map((s, i) => ({ s, i, d: Math.hypot(s.x - eye.x, s.z - eye.z) })).filter((q) => q.d < 75).sort((a, b) => a.d - b.d).slice(0, 5);
