@@ -87,7 +87,7 @@ export function makeCar(kind: CarKind, livery = 0) {
 export type Act = 'idle' | 'look' | 'text' | 'call' | 'talk' | 'listen' | 'photo';
 type Sex = 'm' | 'f';
 const CIVILIANS = ['m01', 'f01', 'm03', 'f03', 'm05', 'f04', 'm04', 'f02', 'm07', 'f06', 'm08', 'f05', 'm09', 'f08', 'm06', 'f07', 'm02'];
-const avatars = new Map<string, THREE.Object3D>(), clips = new Map<string, THREE.AnimationClip>(), speeds = new Map<string, number>();
+export const avatars = new Map<string, THREE.Object3D>(), clips = new Map<string, THREE.AnimationClip>(), speeds = new Map<string, number>();
 const HIP = 'Bip01.position', WALKS = ['walk', 'walk2', 'stroll'];
 
 /** Turns forward travel into an in-place cycle and returns its speed. */
@@ -142,7 +142,7 @@ function aim(bone: THREE.Object3D, child: THREE.Object3D, to: THREE.Vector3) {
   bone.quaternion.premultiply(P.clone().invert().multiply(Q).multiply(P));
   bone.updateMatrixWorld(true);
 }
-function reach(upper: THREE.Object3D, fore: THREE.Object3D, hand: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3) {
+export function reach(upper: THREE.Object3D, fore: THREE.Object3D, hand: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3) {
   const s = upper.getWorldPosition(new THREE.Vector3()), e = fore.getWorldPosition(new THREE.Vector3()), h = hand.getWorldPosition(new THREE.Vector3());
   const a = s.distanceTo(e), b = e.distanceTo(h), d = Math.min(s.distanceTo(target), (a + b) * 0.995);
   const dir = target.clone().sub(s).normalize(), x = (a * a - b * b + d * d) / (2 * d), y = Math.sqrt(Math.max(0, a * a - x * x));
@@ -151,7 +151,7 @@ function reach(upper: THREE.Object3D, fore: THREE.Object3D, hand: THREE.Object3D
   aim(fore, hand, target);
 }
 
-const boneOf = (o: THREE.Object3D, n: string) => o.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('Bip01 ' + n))!;
+export const boneOf = (o: THREE.Object3D, n: string) => o.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('Bip01 ' + n))!;
 const where = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
 /** World frame of a phone whose screen (+z) looks along `n`, with its top towards `up`. */
 function phoneFrame(at: THREE.Vector3, n: THREE.Vector3, up: THREE.Vector3) {

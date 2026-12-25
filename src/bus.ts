@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { wheelGeometry } from './cars';
+import { crowd, type Seat } from './figures';
 
 export const BUS = { len: 10.5, w: 2.5, h: 3.05 };
 const L = BUS.len / 2, W = BUS.w / 2, R = 0.48, FRONT = 2.75, REAR = -2.6, SILL = 1.12, HEAD = 2.52;
@@ -52,23 +53,41 @@ function shell(band: number) {
   return mergeGeometries(g);
 }
 
+/** Double seats: side (+1 is the driver's side), z, floor height. */
+const SEATS: [number, number, number][] = [];
+for (const s of [-1, 1]) for (let z = -4.3; z < 2.6; z += 0.86) if (s > 0 || z < -1.3 || z > 1.1) SEATS.push([s, z, z < -1.2 ? 0.62 : 0.42]);
+const CAST = ['m01', 'f03', 'm05', 'f07', 'm08', 'f02', 'm04', 'f04'];
+/** Who is aboard, and what they are doing. */
+function passengers(): Seat[] {
+  const out: Seat[] = [{ x: 0.72, y: 0.46, z: 3.9, h: 0, pose: { clip: 'm_sit', at: 0.5, L: [0.17, 0.86, 0.5], R: [-0.17, 0.86, 0.5] } }]; // the driver
+  SEATS.forEach(([s, z, y], k) => [-0.2, 0.2].forEach((o, i) => {
+    const n = (k * 7 + i * 5 + (s > 0 ? 3 : 0)) % 10;
+    if (n < 6) out.push({ x: s * 0.76 + o, y, z: z - 0.02, h: o * s > 0 ? -s * 0.16 : (n % 3 - 1) * 0.1, pose: n % 3 ? { clip: 'm_sit', at: n * 0.5 } : { clip: 'm_sit', at: n * 0.5, R: [-0.08, 0.86, 0.34] } }); // some look at a phone
+  }));
+  out.push({ x: -0.62, y: 0.42, z: 0.35, h: 1.3, pose: { clip: '*_idle', at: 1, R: [-0.3, 1.32, 0.12] } }, { x: -0.72, y: 0.42, z: -0.55, h: 1.75, pose: { clip: '*_text', at: 2 } },
+    { x: 0.1, y: 0.42, z: 1.6, h: -0.2, pose: { clip: '*_idle', at: 2, L: [0.3, 1.56, 0.1] } }, { x: -0.1, y: 0.62, z: -2.3, h: 0.25, pose: { clip: '*_look', at: 3, R: [-0.3, 1.38, 0.1] } });
+  return out;
+}
+let aboard: ReturnType<typeof crowd> | null = null;
+
 /** Everything lit by the saloon's own lamps; drawn unshaded, darker towards the floor. */
 function saloon() {
-  const g: THREE.BufferGeometry[] = [], dark = [0x2a3140, 0x4a2c2c, 0x33402f, 0x5a5146, 0x1d1f26, 0x6a6f78];
-  g.push(box(2.34, 0.04, 9.9, 0, 0.4, 0, 0x4a4d52), box(2.3, 0.03, 9.9, 0, HEAD + 0.02, 0, 0xb9b6ac), box(2.3, 1.5, 0.04, 0, 1.2, -L + 0.32, 0x77756e));
-  for (const s of [-1, 1]) for (let z = -4.3, k = 0; z < 2.6; z += 0.86, k++) {
-    if (s < 0 && z > -1.3 && z < 1.1) continue; // standing room by the door
-    const y = z < -1.2 ? 0.62 : 0.42, x = s * 0.78;
-    g.push(box(0.78, 0.07, 0.42, x, y + 0.42, z, 0x2f62a8), box(0.78, 0.62, 0.06, x, y + 0.74, z - 0.22, 0x2f62a8), box(0.5, 0.4, 0.06, x, y + 0.2, z, 0x3a3d42));
-    if ((k * 7 + (s > 0 ? 3 : 0)) % 5 < 3) { // a passenger
-      const c = dark[(k * 5 + (s > 0 ? 2 : 0)) % dark.length], px = x + s * 0.17;
-      g.push(round(0.4, 0.56, 0.24, 0.1, px, y + 0.74, z - 0.04, c), paint(new THREE.SphereGeometry(0.105, 12, 10).scale(0.9, 1.15, 1).translate(px, y + 1.17, z), 0xa87f62), paint(new THREE.SphereGeometry(0.115, 12, 8, 0, 6.3, 0, 1.5).scale(0.92, 1.15, 1.02).translate(px, y + 1.19, z - 0.015), 0x14110f));
-    }
+  const g: THREE.BufferGeometry[] = [], blue = 0x2f62a8, shade = 0x24508c, grey = 0x3a3d42, rail = 0xe0a020;
+  g.push(box(2.34, 0.04, 9.9, 0, 0.4, 0, 0x4a4d52), box(2.3, 0.03, 9.9, 0, HEAD + 0.02, 0, 0xb9b6ac), box(2.3, 0.95, 0.04, 0, 0.95, -L + 0.32, 0x77756e));
+  g.push(box(2.34, 0.2, 3.7, 0, 0.51, -3.05, 0x54575c), box(2.3, 0.03, 0.05, 0, 0.62, -1.2, rail)); // raised floor at the back, its edge marked
+  for (const [side, z, y] of SEATS) for (const o of [-0.2, 0.2]) { // moulded shells: cushion, back with a rolled top, grab handle
+    const x = side * 0.76 + o;
+    g.push(round(0.38, 0.06, 0.4, 0.028, x, y + 0.4, z + 0.02, blue), paint(new RoundedBoxGeometry(0.38, 0.56, 0.05, 3, 0.024).rotateX(-0.16).translate(x, y + 0.72, z - 0.22), blue), paint(new RoundedBoxGeometry(0.3, 0.4, 0.02, 2, 0.01).rotateX(-0.16).translate(x, y + 0.7, z - 0.185), shade));
+    g.push(paint(new THREE.TorusGeometry(0.075, 0.011, 6, 14, Math.PI).scale(1.4, 0.8, 1).translate(x, y + 0.98, z - 0.27), rail));
+    if (o > 0) g.push(box(0.5, 0.05, 0.3, side * 0.76, y + 0.34, z, grey), box(0.07, 0.34, 0.26, side * 0.76, y + 0.17, z, grey));
   }
-  for (const [x, z] of [[-0.35, -0.9], [-0.35, 0.8], [0.35, -0.1], [-0.35, 3.3], [0.35, 2.7]]) g.push(paint(new THREE.CylinderGeometry(0.018, 0.018, HEAD - 0.4, 8).translate(x, (HEAD + 0.4) / 2, z), 0xe0a020));
-  for (const s of [-1, 1]) g.push(paint(new THREE.CylinderGeometry(0.015, 0.015, 7, 6).rotateX(Math.PI / 2).translate(s * 0.4, 2.2, -0.6), 0xe0a020));
+  for (const [x, z] of [[-0.35, -0.9], [-0.35, 0.8], [0.35, -0.1], [-0.35, 3.3], [0.35, 2.7]]) g.push(paint(new THREE.CylinderGeometry(0.018, 0.018, HEAD - 0.4, 8).translate(x, (HEAD + 0.4) / 2, z), rail));
+  for (const s of [-1, 1]) {
+    g.push(paint(new THREE.CylinderGeometry(0.015, 0.015, 7, 6).rotateX(Math.PI / 2).translate(s * 0.4, 2.2, -0.6), rail));
+    for (let z = -3.8; z < 2.8; z += 0.55) g.push(box(0.022, 0.13, 0.03, s * 0.4, 2.13, z, 0xc9c4b4), paint(new THREE.TorusGeometry(0.052, 0.009, 6, 14).rotateY(Math.PI / 2).translate(s * 0.4, 2.02, z), 0xd8d4c8)); // hanging straps
+  }
   g.push(box(0.9, 0.5, 0.4, 0.65, 0.95, 4.7, 0x26282c), box(0.06, 1.1, 0.9, 0.2, 0.95, 4.0, 0x3a3d42)); // driver's cab
-  g.push(round(0.46, 0.6, 0.26, 0.1, 0.72, 1.22, 4.05, 0x2c4a78), paint(new THREE.SphereGeometry(0.11, 12, 10).scale(0.9, 1.15, 1).translate(0.72, 1.68, 4.1), 0xa87f62));
+  g.push(round(0.44, 0.09, 0.44, 0.04, 0.72, 0.86, 3.96, 0x26282c), paint(new RoundedBoxGeometry(0.44, 0.78, 0.09, 3, 0.04).rotateX(-0.12).translate(0.72, 1.26, 3.7), 0x26282c), paint(new THREE.TorusGeometry(0.21, 0.015, 8, 28).rotateX(-1.0).translate(0.72, 1.27, 4.44), 0x0c0d0f), paint(new THREE.CylinderGeometry(0.03, 0.04, 0.4, 10).rotateX(0.55).translate(0.72, 1.1, 4.54), 0x15171a));
   const all = mergeGeometries(g), p = all.attributes.position, c = all.attributes.color;
   for (let i = 0; i < p.count; i++) { const k = 0.2 + 0.62 * THREE.MathUtils.smoothstep(p.getY(i), 0.4, 2.5); c.setXYZ(i, c.getX(i) * k, c.getY(i) * k * 0.98, c.getZ(i) * k * 0.92); }
   return all;
@@ -118,6 +137,8 @@ export function buildBus() {
   const glass = new THREE.Mesh(k.glass, pane), brake = new THREE.Mesh(k.brake, red);
   glass.renderOrder = 3; brake.visible = false;
   group.add(new THREE.Mesh(k.shells[n % k.shells.length], coat), new THREE.Mesh(k.saloon, lit), new THREE.Mesh(k.lamps, lamp), new THREE.Mesh(k.signs[n % ROUTES.length], k.sign), glass, brake);
+  aboard ??= crowd(CAST, passengers(), (y, up) => (0.3 + 0.55 * THREE.MathUtils.smoothstep(y, 0.5, 2.3)) * (0.72 + 0.4 * up));
+  group.add(aboard(n % 3));
   for (const z of [FRONT, REAR]) for (const x of [-1, 1]) {
     const pivot = new THREE.Group(), w = new THREE.Mesh(k.wheel, coat);
     if (x > 0) w.scale.x = -1;
