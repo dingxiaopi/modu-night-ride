@@ -1,7 +1,6 @@
 // The last step on the way to the screen. The scene is drawn at `scale` pixels per CSS pixel and enlarged here to the
 // screen's own resolution with a sharp filter, so a slower machine loses a little detail instead of turning blocky.
 import * as THREE from 'three';
-import type { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 /** Bicubic enlargement and gentle sharpening, on compressed values so that lamps neither ring nor bleed. */
@@ -31,9 +30,9 @@ export function sharpOutput() {
 }
 
 /** Keeps the picture as sharp as the machine can manage: tries more pixels while there is time to spare, and backs off if that costs smoothness. */
-export function steadyScale(composer: EffectComposer, start: number, most: number, resize: () => void) {
+export function steadyScale(start: number, most: number, resize: () => void) {
   let scale = Math.min(start, most), top = most, good = 0, bad = 0, calm = 0;
-  const set = (v: number) => { scale = v; composer.setPixelRatio(v); resize(); good = bad = 0; };
+  const set = (v: number) => { scale = v; resize(); good = bad = 0; };
   return {
     get scale() { return scale; },
     set,
@@ -42,7 +41,7 @@ export function steadyScale(composer: EffectComposer, start: number, most: numbe
       if (!steady) { good = bad = 0; return; }
       bad = fps < 45 ? bad + 1 : 0; good = fps > 56 ? good + 1 : 0;
       if (++calm > 90) { calm = 0; top = Math.min(most, top + 0.25); } // whatever slowed the machine down may be over
-      if (bad >= 3 && scale > 1) { top = Math.max(1, scale - 0.25); calm = 0; set(top); }
+      if (bad >= 3 && scale > (fps < 28 ? 0.8 : 1)) { top = Math.max(fps < 28 ? 0.8 : 1, scale - 0.25); calm = 0; set(top); }
       else if (good >= 5 && scale < top) set(Math.min(top, scale + 0.25));
     },
   };

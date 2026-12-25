@@ -59,20 +59,21 @@ moon.position.set(-300, 500, 200);
 scene.add(moon);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 6000);
 camera.layers.enable(GROUND_LAYER);
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) }));
+composer.setPixelRatio(1); // sized in real pixels by resize()
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 0.8);
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(bloom);
 composer.addPass(sharpOutput());
 const resize = () => {
   renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
+  composer.setSize(Math.round(innerWidth * sharpness.scale), Math.round(innerHeight * sharpness.scale)); // whole pixels, or the buffers are rebuilt every frame
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 };
 addEventListener('resize', resize);
-const sharpness = steadyScale(composer, Math.min(devicePixelRatio, isTouch ? 1.1 : 1.5), Math.min(devicePixelRatio, isTouch ? 1.5 : 2), resize);
-sharpness.set(sharpness.scale);
+const sharpness = steadyScale(Math.min(devicePixelRatio, isTouch ? 1.1 : 1.5), Math.min(devicePixelRatio, isTouch ? 1.5 : 2), resize);
+resize();
 
 const { walls, street, river } = buildCity(map, scene), { lamps, signals } = street;
 
@@ -1393,7 +1394,7 @@ if (params.has('play') || shot) { playing = !shot; $('intro').remove(); if (play
 if (shot) beacon.visible = false;
 if (shot) document.body.classList.add('shot');
 if (import.meta.env.DEV) {
-  Object.assign(window, { game: { get standins() { return holders.filter((h) => h.m.name !== h.m.wanted).length; }, get tunnel() { if (!tube) return null; const p = inTunnel(along(me()) + 10, 2.3); return p; }, rainy(on: boolean | null) { rainForced = on; if (on !== null) rain.value = +on; }, take, spill, parts, toggleShop, get rating() { return rating; }, set money(v: number) { money = v; }, scene, player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
+  Object.assign(window, { game: { get standins() { return holders.filter((h) => h.m.name !== h.m.wanted).length; }, get tunnel() { if (!tube) return null; const p = inTunnel(along(me()) + 10, 2.3); return p; }, sharpness, rainy(on: boolean | null) { rainForced = on; if (on !== null) rain.value = +on; }, take, spill, parts, toggleShop, get rating() { return rating; }, set money(v: number) { money = v; }, scene, player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
     get state() { return { x: me().x, z: me().z, h: me().h, v: player.car?.v ?? 0, wanted, money, portalArmed, cops: cars.filter((c) => c.driver === 'cop').length }; } } });
 }
 requestAnimationFrame(frame);
