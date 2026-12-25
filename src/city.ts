@@ -1,3 +1,4 @@
+import { buildKerbs } from './kerb';
 // Builds the static city: facades, landmarks, ground, river and street furniture.
 import { GROUND_LAYER } from './layers';
 import { columnShape, landmark, Stonework } from './stonework';
@@ -637,7 +638,8 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   mirror.layers.set(GROUND_LAYER);
   scene.add(mirror);
   layer(strip(map.roads, 0.5), -16, 'float jw = fwidth(vU.y); c = texture2D(tPave, vW.xz / 1.1).rgb * vec3(.52, .53, .55) * (.85 + .3 * hash(vec2(floor(vU.y / 1.2), 7.))); c *= 1. - .6 * smoothstep(.015 + jw, .005, abs(fract(vU.y / 1.2) - .5) * 1.2) * smoothstep(.3, .05, jw); c = lit(c);'); // kerb
-  layer(strip(map.roads, 0), -15, `c = texture2D(tAsphalt, vW.xz / 4.5).rgb * (.24 + .16 * noise(vW.xz * .12)); c *= 1. - .5 * smoothstep(.55, .8, noise(vW.xz * .17)); c = lit(c); c += wet(1.15, texture2D(tAsphaltN, vW.xz / 4.5).xy - .5);`);
+  layer(strip(map.roads, 0), -15, `vec3 as = texture2D(tAsphalt, vW.xz / 4.5).rgb; float al = dot(as, vec3(.33)), am = dot(textureLod(tAsphalt, vW.xz / 4.5, 6.).rgb, vec3(.33)); as *= mix(1., max(al, am * mix(.62, .8, noise(vW.xz * .05))) / max(al, .01), .9); // cracks sealed, only faint seams left
+    c = as * (.24 + .16 * noise(vW.xz * .12)); c *= 1. - .5 * smoothstep(.55, .8, noise(vW.xz * .17)); c = lit(c); c += wet(1.15, texture2D(tAsphaltN, vW.xz / 4.5).xy - .5);`);
   const lanes = map.roads.filter((r) => r.w >= 7 && !r.k.endsWith('link'));
   layer(strip(lanes, 0), -14, `if (vU.x > 90.) discard; float a = abs(vU.x);
     float dash = step(abs(mod(a, 3.3)), .14) * step(.5, a) * step(fract(vU.y / 9.), .42);
@@ -753,6 +755,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   sky.renderOrder = -30;
   sky.frustumCulled = false;
   scene.add(sky);
+  { const kerbs = buildKerbs(map.roads, street.crossings, (x, z) => !map.water.some((r) => pointIn(x, z, r)), new THREE.Color(FOG), FOG_DENSITY); kerbs.traverse((o) => o.layers.set(GROUND_LAYER)); scene.add(kerbs); }
   fuse(scene);
   return { walls, sunk, street, mirror, river: buildRiver(scene) };
 }
