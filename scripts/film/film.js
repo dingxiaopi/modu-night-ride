@@ -175,7 +175,7 @@ export const SHOTS = {
     rate = (t) => (t < F ? 0.001 : 1);
     after = (x, t) => {
       still ??= print(); if (t > F + 0.28) return;
-      const out = ease((t - F) / 0.28), e = ease(t / 0.22) * (1 - out), z = mix(1, 0.8, e) - (t < F ? 0.012 * t * e : 0), b = 26 * e;
+      const out = ease((t - F) / 0.28), e = ease(t / 0.22) * (1 - out), z = mix(1, 0.8, e) - 0.012 * Math.min(t, F) * e, b = 26 * e;
       if (out < 1) { x.globalAlpha = 1 - out; x.save(); x.filter = 'blur(26px) brightness(.42)'; x.drawImage(still, -60, -34, W + 120, H + 68); x.restore(); x.globalAlpha = out ? 1 - out * out : 1; x.save(); x.translate(W / 2, H / 2 - 8 * e); x.rotate(-0.028 * e); x.scale(z, z);
         x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 60 * e; x.fillStyle = '#f7f5f0'; x.fillRect(-W / 2 - b, -H / 2 - b, W + 2 * b, H + 2 * b + 70 * e); x.shadowBlur = 0; x.drawImage(still, -W / 2, -H / 2); x.restore(); x.globalAlpha = 1; }
       const w = burst(t + 0.04); if (w > 0.01) { x.fillStyle = `rgba(255,255,255,${w})`; x.fillRect(0, 0, W, H); }
