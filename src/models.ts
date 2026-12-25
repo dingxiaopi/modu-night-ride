@@ -8,6 +8,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { buildBus } from './bus';
+import { loadVehicle } from './vehicles';
 import { brakeGlow, buildCar, SHAPES } from './cars';
 import { buildScooter } from './scooter';
 import { GROUND_LAYER } from './city';
@@ -129,7 +130,7 @@ function enrol(name: string, g: GLTF) {
 const FIRST: Record<string, number> = { rider: 363, m07: 288, f02: 347, m02: 299 }; // kB
 /** The moves, the rider and a few passers-by: enough to start. `restOfCast` brings the others. */
 export async function loadPeople() {
-  const [anims] = await Promise.all([fetchModel('anims', 415000), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
+  const [anims] = await Promise.all([fetchModel('anims', 415000), loadVehicle('bus', 737000), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
   for (const c of anims.animations) {
     clips.set(c.name, c);
     if (/walk|stroll|run/.test(c.name)) speeds.set(c.name, prepare(c));
@@ -164,6 +165,20 @@ export function reach(upper: THREE.Object3D, fore: THREE.Object3D, hand: THREE.O
   const bend = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
   aim(upper, fore, s.addScaledVector(dir, x).addScaledVector(bend, y));
   aim(fore, hand, target);
+}
+
+/** Closes a hand round a bar. World space: `at` the middle of the grip, `K` along the bar from the index to the little finger, `F` the way the fingers point. */
+export function clasp(o: THREE.Object3D, i: number, at: THREE.Vector3, K: THREE.Vector3, F: THREE.Vector3, pole: THREE.Vector3, thick = 1) {
+  const x = i ? -1 : 1, s = i ? 'R' : 'L', b = (n: string) => boneOf(o, `${s} ${n}`), h = b('Hand');
+  K.normalize(); F.addScaledVector(K, -F.dot(K)).normalize();
+  const P = F.clone().cross(K).multiplyScalar(-x);
+  reach(b('UpperArm'), b('Forearm'), h, at.clone().addScaledVector(F, -0.078).addScaledVector(P, -0.034 * thick), pole);
+  const Z = K.clone().multiplyScalar(Math.sign(b('Finger4').position.z - b('Finger1').position.z)), Y = Z.clone().cross(F);
+  h.quaternion.copy(b('Forearm').getWorldQuaternion(new THREE.Quaternion()).invert().multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(F, Y, Z))));
+  for (let n = 1; n < 5; n++) ['', '1', '2'].forEach((j, k) => b(`Finger${n}${j}`).quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, Math.sign(Y.dot(P))), [0.75, 1.35, 0.9][k]));
+  h.updateMatrixWorld(true);
+  const thumb = (a: number, c: number, d: number) => at.clone().addScaledVector(K, a).addScaledVector(F, c).addScaledVector(P, d);
+  aim(b('Finger0'), b('Finger01'), thumb(-0.045, -0.024, 0.01)); aim(b('Finger01'), b('Finger02'), thumb(-0.04, 0, 0.03));
 }
 
 export const boneOf = (o: THREE.Object3D, n: string) => o.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('Bip01 ' + n))!;
@@ -385,18 +400,8 @@ export function makePerson(role: Role, look?: number | string, cast?: string) {
   };
   /** Closes a hand round a scooter grip. In the hand's own frame x runs along the fingers and z across the knuckles. */
   const grasp = (i: number) => {
-    const [u, f, h] = arms[i], x = i ? -1 : 1, s = i ? 'R' : 'L', turn = (v: THREE.Vector3) => v.transformDirection(g.matrixWorld);
-    const K = turn(new THREE.Vector3(x * 0.95, 0, -0.3)), F = new THREE.Vector3(0, -0.3, 1); // out along the grip; the way the fingers point
-    turn(F).addScaledVector(K, -F.dot(K)).normalize();
-    const P = F.clone().cross(K).multiplyScalar(-x), at = g.localToWorld(new THREE.Vector3(x * 0.325, 1.06 - g.position.y, 0.582)); // palm side; middle of the grip
-    if (P.y > 0) P.negate();
-    reach(u, f, h, at.clone().addScaledVector(F, -0.075).addScaledVector(P, -0.032), new THREE.Vector3(x * 0.5, -1, -0.4).transformDirection(g.matrixWorld));
-    const Z = K.clone().multiplyScalar(Math.sign(bone(`${s} Finger4`).position.z - bone(`${s} Finger1`).position.z)), Y = Z.clone().cross(F);
-    h.quaternion.copy(f.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(F, Y, Z))));
-    for (let n = 1; n < 5; n++) ['', '1', '2'].forEach((j, k) => bone(`${s} Finger${n}${j}`).quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, Math.sign(Y.dot(P))), [0.75, 1.35, 0.9][k]));
-    h.updateMatrixWorld(true);
-    const thumb = (a: number, b: number, c: number) => at.clone().addScaledVector(K, a).addScaledVector(F, b).addScaledVector(P, c);
-    aim(bone(`${s} Finger0`), bone(`${s} Finger01`), thumb(-0.045, -0.024, 0.01)); aim(bone(`${s} Finger01`), bone(`${s} Finger02`), thumb(-0.04, 0.0, 0.03));
+    const x = i ? -1 : 1, turn = (v: THREE.Vector3) => v.transformDirection(g.matrixWorld);
+    clasp(model, i, g.localToWorld(new THREE.Vector3(x * 0.325, 1.06 - g.position.y, 0.582)), turn(new THREE.Vector3(x * 0.95, 0, -0.3)), turn(new THREE.Vector3(0, -0.3, 1)), turn(new THREE.Vector3(x * 0.5, -1, -0.4)));
   };
   /** Tips a bone forward, along with all it carries. */
   const lean = (b: THREE.Object3D, by: number) => {

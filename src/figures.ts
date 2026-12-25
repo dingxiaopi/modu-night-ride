@@ -3,19 +3,28 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { avatars, boneOf, clips, reach } from './models';
+import { avatars, boneOf, clasp, clips, reach } from './models';
 
-export interface Pose { clip: string; at: number; /** Hand targets in the figure's own space; `L` is at +x. */ L?: number[]; R?: number[] }
+export interface Pose { clip: string; at: number; /** Hand targets in the figure's own space; `L` is at +x. */ L?: number[]; R?: number[]; /** Both hands on a steering wheel: centre, radius, tilt, and how far up the rim they sit. */ wheel?: { c: number[]; r: number; tilt: number; at: number[] }; /** One hand round a bar or strap, in the space the seat is placed in. */ hold?: { side: 0 | 1; at: number[]; K: number[]; F: number[] } }
 const V = new THREE.Vector3(), N = new THREE.Vector3();
 const PARTS = ['body', 'head', 'opacity'], CELL = 384;
 
 /** Triangles of `name` held in `pose`, standing at the origin and facing +z. `part` tells which texture each piece uses. */
-export function freeze(name: string, pose: Pose, fine: boolean) {
+export function freeze(name: string, pose: Pose, fine: boolean, seat?: Seat) {
   const o = cloneSkinned(avatars.get(name)!), mixer = new THREE.AnimationMixer(o), out: { part: number; g: THREE.BufferGeometry }[] = [];
   mixer.clipAction(clips.get(pose.clip.replace('*', name[0] === 'f' ? 'f' : 'm'))!).play();
   mixer.setTime(pose.at);
   o.updateMatrixWorld(true);
   for (const side of ['L', 'R'] as const) if (pose[side]) reach(boneOf(o, `${side} UpperArm`), boneOf(o, `${side} Forearm`), boneOf(o, `${side} Hand`), new THREE.Vector3(...pose[side]!), new THREE.Vector3(side === 'L' ? 0.6 : -0.6, -1, -0.3));
+  if (pose.wheel) for (const i of [0, 1]) {
+    const { c, r: R, tilt, at } = pose.wheel, a = i ? Math.PI - at[1] : at[0], turn = new THREE.Matrix4().makeRotationX(-tilt), dir = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(turn);
+    const rim = dir(Math.cos(a) * R, 0, Math.sin(a) * R).add(new THREE.Vector3(...c)), K = dir(Math.sin(a) * (i ? -1 : 1), 0, -Math.cos(a) * (i ? -1 : 1)), F = dir(Math.cos(a) * 0.55, -0.12, 0.9);
+    clasp(o, i, rim, K, F, new THREE.Vector3(i ? -0.7 : 0.7, -1, -0.25));
+  }
+  if (pose.hold && seat) {
+    const back = new THREE.Matrix4().makeRotationY(seat.h).setPosition(seat.x, seat.y, seat.z).invert(), { side, at, K, F } = pose.hold;
+    clasp(o, side, new THREE.Vector3(...at).applyMatrix4(back), new THREE.Vector3(...K).transformDirection(back), new THREE.Vector3(...F).transformDirection(back), new THREE.Vector3(side ? -0.5 : 0.5, -1, 0.1));
+  }
   o.getObjectByName(fine ? 'near' : 'far')!.traverse((m) => {
     if (!(m instanceof THREE.SkinnedMesh)) return;
     m.skeleton.update();
@@ -32,14 +41,23 @@ export function freeze(name: string, pose: Pose, fine: boolean) {
   return out;
 }
 
-/** One picture holding the clothes, faces and hair of a few avatars. */
-function sheet(names: string[]) {
+/** One picture holding the clothes, faces and hair of a few avatars. `dye` recolours their garments: a tint, and white gloves over the hands. */
+function sheet(names: string[], dye?: [number, number, number]) {
   const c = document.createElement('canvas'), g = c.getContext('2d')!;
   c.width = CELL * names.length; c.height = CELL * 3;
   names.forEach((n, i) => avatars.get(n)!.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
     if (m?.map) g.drawImage(m.map.image as CanvasImageSource, i * CELL, Math.max(0, PARTS.findIndex((q) => m.name.startsWith(q))) * CELL, CELL, CELL);
   }));
+  if (dye) {
+    const d = g.getImageData(0, 0, c.width, CELL), p = d.data;
+    for (let i = 0; i < p.length; i += 4) {
+      const [r, y, b] = [p[i], p[i + 1], p[i + 2]], l = (r + y + b) / 3;
+      if (r > b * 1.35 && r > y * 1.12 && l > 40) { const q = Math.min(255, 150 + l * 0.75); p[i] = p[i + 1] = q; p[i + 2] = q * 0.98; } // skin on the body sheet is hands
+      else if (l > 70) for (let k = 0; k < 3; k++) p[i + k] = Math.min(255, l * dye[k]);
+    }
+    g.putImageData(d, 0, 0);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4;
   return t;
@@ -47,11 +65,11 @@ function sheet(names: string[]) {
 
 export interface Seat { x: number; y: number; z: number; h: number; pose: Pose }
 /** A crowd as one mesh per level of detail. `light` gives the brightness at a point with a given upward-facing share. */
-export function crowd(names: string[], seats: Seat[], light: (y: number, up: number) => number, warm = 0.93) {
-  const map = sheet(names), mat = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide });
+export function crowd(names: string[], seats: Seat[], light: (y: number, up: number) => number, warm = 0.93, dye?: [number, number, number]) {
+  const map = sheet(names, dye), mat = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide });
   const one = (s: Seat, i: number, shift: number, fine: boolean) => {
     const col = (i + shift) % names.length;
-    return freeze(names[col], s.pose, fine).map(({ part, g }) => {
+    return freeze(names[col], s.pose, fine, s).map(({ part, g }) => {
       g.rotateY(s.h).translate(s.x, s.y, s.z);
       const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, k = new Float32Array(p.count * 3);
       for (let j = 0; j < p.count; j++) {
