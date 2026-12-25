@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { reflectWithin, buildCity, FOG, FOG_DENSITY, GROUND_LAYER, show, time } from './city';
 import { bakeLamps, drawCarLamps, lampLit, lampShadows, type CarLamp } from './light';
 import { Graph, segDist, type CityMap, type P2 } from './nav';
@@ -10,6 +9,8 @@ import { firstTextures, grab, onProgress, panorama } from './load';
 import { setCarEnvironment } from './cars';
 import { signalState, walkLeft, type Crossing } from './street';
 import { comment, goodwill, isSoupy, KINDS, PARTS, partsFrom, pickFood, review, terms, type Offer, type OrderKind, type Part } from './orders';
+import { Mirror } from './mirror';
+import { sharpOutput, steadyScale } from './screen';
 import { along, buildTunnel, inTunnel, TUNNEL } from './tunnel';
 import { dish } from './stalls';
 import { buildRain, rain } from './rain';
@@ -40,8 +41,8 @@ building = true;
 if (button) { button.textContent = '搭建城市…'; await new Promise((r) => setTimeout(r, 30)); } // let it show: the next few seconds are one long stretch of work
 
 // ---- renderer
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.1 : 1.5));
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true }); // far walls close together must not fight
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.75 : 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 document.body.prepend(renderer.domElement);
@@ -58,20 +59,20 @@ moon.position.set(-300, 500, 200);
 scene.add(moon);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 6000);
 camera.layers.enable(GROUND_LAYER);
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 0.8);
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(bloom);
-composer.addPass(new OutputPass());
+composer.addPass(sharpOutput());
 const resize = () => {
   renderer.setSize(innerWidth, innerHeight);
-  composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 };
 addEventListener('resize', resize);
-resize();
+const sharpness = steadyScale(composer, Math.min(devicePixelRatio, isTouch ? 1.1 : 1.5), Math.min(devicePixelRatio, isTouch ? 1.5 : 2), resize);
+sharpness.set(sharpness.scale);
 
 const { walls, street, river } = buildCity(map, scene), { lamps, signals } = street;
 
@@ -1104,6 +1105,9 @@ function updatePortals() {
   fade('人民路隧道', () => surface(at.to));
 }
 
+/** Sits a rider on the bike as it is this very frame, lean and all. */
+function mount(g: THREE.Object3D, c: Car) { g.rotation.copy(c.group.rotation); g.position.set(0, 0.27, -0.27).applyQuaternion(c.group.quaternion).add(c.group.position); }
+
 function updatePlayer(dt: number) {
   const f = clamp(+down('KeyW', 'ArrowUp') - +down('KeyS', 'ArrowDown') + stick.f, -1, 1), s = clamp(+down('KeyD', 'ArrowRight') - +down('KeyA', 'ArrowLeft') + stick.s, -1, 1);
   const g = player.m.group, c = player.car;
@@ -1112,7 +1116,6 @@ function updatePlayer(dt: number) {
     streetHits(c);
     player.x = c.x; player.z = c.z;
     g.visible = c.kind === 'ebike';
-    if (g.visible) { g.rotation.copy(c.group.rotation); g.position.set(c.x - Math.sin(c.h) * 0.27, 0.27, c.z - Math.cos(c.h) * 0.27); player.m.ride(dt); }
     if (time.value - lastLook > 1.6 && Math.abs(c.v) > 3) yaw += wrap((c.v > 0 ? c.h + Math.PI : c.h) - yaw) * Math.min(1, dt * 2.6);
     return;
   }
@@ -1255,11 +1258,12 @@ function step(dt: number) {
     if (c.brake) c.brake.visible = c.driver !== 'none' && (acc < -2.5 || Math.abs(c.v) < 0.4);
     const seen = camDist(c), small = seen > 110; // from the camera, which photo mode takes far from the player
     c.wheels.forEach((w, i) => { w.visible = !small; if (small) return; w.rotation.y = i < 2 ? c.steer : 0; w.children[0].rotation.x = c.spin; });
+    if (c === player.car && bike) { mount(player.m.group, c); player.m.ride(dt); }
     if (c.mate) {
       const g = c.mate.group;
       const d = seen, far = d > 150; // a dot by then: the headlamp glow is all that shows
       g.visible = c.driver === 'ai' && !far; c.group.visible = !far || c.driver !== 'ai';
-      if (g.visible) { g.rotation.copy(c.group.rotation); g.position.set(c.x - Math.sin(c.h) * 0.27, 0.27, c.z - Math.cos(c.h) * 0.27); c.mate.lod(camDist(c)); if (d < 70) c.mate.ride(dt); }
+      if (g.visible) { mount(g, c); c.mate.lod(camDist(c)); if (d < 70) c.mate.ride(dt); }
     }
     c.siren.forEach((m, i) => (m.material as THREE.MeshBasicMaterial).color.setHex(i ? 0x1040ff : 0xff1020).multiplyScalar(wanted && Math.sin(time.value * 14 + i * Math.PI) > 0 ? 5 : 0.3));
   }
@@ -1322,9 +1326,7 @@ function frame(now: number) {
     const fps = (frames * 1000) / (now - fpsAt);
     document.body.dataset.fps = String(Math.round(fps));
     frames = 0; fpsAt = now;
-    // Sustained low frame rate in the focused window: trade sharpness for smoothness.
-    slow = playing && !shot && document.hasFocus() && now - last < 100 && fps < 42 ? slow + 1 : 0;
-    if (slow > 3 && renderer.getPixelRatio() > 0.8) { renderer.setPixelRatio(Math.max(0.8, renderer.getPixelRatio() - 0.25)); resize(); slow = 0; }
+    sharpness.note(fps, playing && !shot && document.hasFocus() && !document.hidden);
   }
   requestAnimationFrame(frame);
 }
@@ -1342,12 +1344,12 @@ function frame(now: number) {
   }
   // and draw everything once, out of sight, so that all of it is already on the graphics card. The first draw with a material is the
   // slow one (the driver finishes its shader then), so those go one by one, and the page stays alive in between
-  const tiny = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 }), put: [THREE.Object3D, boolean, boolean][] = [], drawn: THREE.Object3D[] = [], mirrors: THREE.Object3D[] = [];
+  const tiny = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(16, 16, THREE.FloatType) }), put: [THREE.Object3D, boolean, boolean][] = [], drawn: THREE.Object3D[] = [], mirrors: THREE.Object3D[] = [];
   scene.traverse((o) => {
     put.push([o, o.visible, o.frustumCulled]);
     const draws = (o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine;
     o.visible = !draws; o.frustumCulled = false;
-    if (draws) (o.type === 'Reflector' || 'getRenderTarget' in o ? mirrors : drawn).push(o);
+    if (draws) (o instanceof Mirror ? mirrors : drawn).push(o);
   });
   const seen = new Set<unknown>(), program = (m: THREE.Material) => (renderer.properties.get(m) as { currentProgram?: { id: number } }).currentProgram?.id ?? m.uuid;
   const fresh = drawn.filter((o) => { const m = [(o as THREE.Mesh).material].flat()[0], k = `${program(m)} ${m.side} ${m.blending} ${m.depthWrite}`; return !seen.has(k) && seen.add(k); }), rest = drawn.filter((o) => !fresh.includes(o));

@@ -1,7 +1,7 @@
 // Builds the static city: facades, landmarks, ground, river and street furniture.
 import * as THREE from 'three';
 import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
-import { Reflector } from 'three/addons/objects/Reflector.js';
+import { Mirror } from './mirror';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CITY_GLOW, FACADE_COLOR, FACADE_PARS } from './facade.glsl';
 import { segDist, Walls, type CityMap, type P2, type Way } from './nav';
@@ -430,7 +430,7 @@ const GLSL_NOISE = `
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
   vec3 fogged(vec3 c, float d){ return mix(fogColor + vec3(.055, .04, .055) * smoothstep(1300., 3600., d), c, exp(-d * d * ${(FOG_DENSITY * FOG_DENSITY).toExponential(4)})); }`;
 
-export interface City { walls: Walls; street: Street; mirror: Reflector; river: (dt: number) => void }
+export interface City { walls: Walls; street: Street; mirror: Mirror; river: (dt: number) => void }
 
 export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const f = new Facades(), beacons: number[][] = [[406, 634, 268], [418, 421, 83], [575, 494, 158], [-165.5, 469, -431.5]];
@@ -550,13 +550,11 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     fragmentShader: 'varying float k; void main(){ float d = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vec3(3., .12, .08) * k * pow(max(0., 1. - d), 2.), 1.); }' })));
 
   // River mirror; its texture is reused for wet asphalt.
-  const mirror = new Reflector(flat(map.water), {
-    textureWidth: Math.min(1280, innerWidth), textureHeight: Math.min(800, innerHeight), clipBias: 0.01, multisample: 0,
-    shader: {
-      name: 'river',
-      uniforms: { tDiffuse: { value: null }, color: { value: null }, textureMatrix: { value: null }, time: { value: 0 }, fogColor: { value: FOG } },
+  const mirror = new Mirror(flat(map.water), Math.min(1440, innerWidth), Math.min(900, innerHeight), new THREE.ShaderMaterial({
+      name: 'river', depthTest: false, depthWrite: false,
+      uniforms: { tDiffuse: { value: null }, textureMatrix: { value: null }, time, fogColor: { value: FOG } },
       vertexShader: GLSL_VERT.replace('MIRROR', 'vec4(position, 1.)'),
-      fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform vec3 fogColor, color; varying vec4 vM; varying vec3 vW; ${GLSL_NOISE}
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform vec3 fogColor; varying vec4 vM; varying vec3 vW; ${GLSL_NOISE}
         void main(){
           vec2 p = vW.xz; float d = distance(cameraPosition, vW);
           float swell = noise(p * .07 + time * .12) - .5, chop = noise(p * 1.7 + vec2(-time, time * .8)), near = exp(-d / 90.);
@@ -578,23 +576,16 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
           float fr = .3 + .66 * graze;
           gl_FragColor = vec4(fogged(vec3(.006, .012, .026) + r * fr * facet, d * .6), 1.);
         }`,
-    },
-  });
+  }));
   mirror.rotation.x = -Math.PI / 2;
-  // Reflector clones the main camera, layers included. Ground layers sample this very
-  // texture, so they must be hidden while it is being rendered.
-  const renderMirror = mirror.onBeforeRender;
-  mirror.onBeforeRender = function (...args) {
-    args[2].layers.disable(GROUND_LAYER);
-    // wet ground blurs what it reflects: people and vehicles further off, and the finer furniture, can be left out
-    const eye = args[2].position, hidden = extras.filter((o) => o.visible && Math.hypot(o.position.x - eye.x, o.position.z - eye.z) > (o.userData.mirror as number));
-    for (const o of hidden) o.visible = false;
-    renderMirror.apply(this, args);
-    for (const o of hidden) o.visible = true;
-    args[2].layers.enable(GROUND_LAYER);
+  // The mirror's own camera sees only the main layer: ground layers sample this very texture.
+  // Wet ground blurs what it reflects: people and vehicles further off, and the finer furniture, can be left out.
+  let hidden: THREE.Object3D[] = [];
+  mirror.hide = (eye, on) => {
+    if (on) hidden = extras.filter((o) => o.visible && Math.hypot(o.position.x - eye.x, o.position.z - eye.z) > (o.userData.mirror as number));
+    for (const o of hidden) o.visible = !on;
   };
-  (mirror.material as THREE.ShaderMaterial).uniforms.time = time;
-  const mu = (mirror.material as THREE.ShaderMaterial).uniforms;
+  const mu = mirror.material.uniforms;
 
   const layer = (g: THREE.BufferGeometry, order: number, body: string, additive = false) => {
     const m = new THREE.ShaderMaterial({
@@ -654,8 +645,6 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   mirror.renderOrder = -17;
   mirror.frustumCulled = false;
   mirror.layers.set(GROUND_LAYER);
-  (mirror.material as THREE.ShaderMaterial).depthTest = false;
-  (mirror.material as THREE.ShaderMaterial).depthWrite = false;
   scene.add(mirror);
   layer(strip(map.roads, 0.5), -16, 'float jw = fwidth(vU.y); c = texture2D(tPave, vW.xz / 1.1).rgb * vec3(.52, .53, .55) * (.85 + .3 * hash(vec2(floor(vU.y / 1.2), 7.))); c *= 1. - .6 * smoothstep(.015 + jw, .005, abs(fract(vU.y / 1.2) - .5) * 1.2) * smoothstep(.3, .05, jw); c = lit(c);'); // kerb
   layer(strip(map.roads, 0), -15, `c = texture2D(tAsphalt, vW.xz / 4.5).rgb * (.24 + .16 * noise(vW.xz * .12)); c *= 1. - .5 * smoothstep(.55, .8, noise(vW.xz * .17)); c = lit(c); c += wet(1.15, texture2D(tAsphaltN, vW.xz / 4.5).xy - .5);`);

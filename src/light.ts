@@ -50,7 +50,7 @@ export function lampLit(o: THREE.Object3D) {
   });
 }
 
-const camera = new THREE.Camera();
+const camera = new THREE.OrthographicCamera();
 const material = (vertexShader: string, fragmentShader: string, uniforms = {}) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms,
   depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
 const quad = () => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; };
