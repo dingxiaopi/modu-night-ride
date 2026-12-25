@@ -12,6 +12,7 @@ import { brakeGlow, buildCar, SHAPES } from './cars';
 import { buildScooter } from './scooter';
 import { GROUND_LAYER } from './city';
 import { lampLit } from './light';
+import { makePhone, PHONE, showOn } from './phone';
 
 export type CarKind = 'sedan' | 'taxi' | 'suv' | 'police' | 'mpv' | 'ev' | 'm3' | 'my' | 'ebike' | 'bus';
 export const SPECS: Record<CarKind, { top: number; acc: number; turn: number; r: number; len: number; label: string }> = {
@@ -87,7 +88,7 @@ export function makeCar(kind: CarKind, livery = 0) {
 
 // ---- people
 /** What someone is doing. `text` and `call` also work while walking. */
-export type Act = 'idle' | 'look' | 'text' | 'call' | 'talk' | 'listen' | 'photo';
+export type Act = 'idle' | 'look' | 'text' | 'call' | 'talk' | 'listen' | 'photo' | 'pose';
 type Sex = 'm' | 'f';
 const CIVILIANS = ['m01', 'f01', 'm03', 'f03', 'm05', 'f04', 'm04', 'f02', 'm07', 'f06', 'm08', 'f05', 'm09', 'f08', 'm06', 'f07', 'm02'];
 export const avatars = new Map<string, THREE.Object3D>(), clips = new Map<string, THREE.AnimationClip>(), speeds = new Map<string, number>();
@@ -198,15 +199,7 @@ const painted = (g: THREE.BufferGeometry, c: number) => {
   n.deleteAttribute('uv');
   return n.setAttribute('color', new THREE.BufferAttribute(a, 3));
 };
-let phoneKit: [THREE.BufferGeometry, THREE.Material] | null = null, bagKit: [THREE.BufferGeometry[], THREE.Material] | null = null;
-function makePhone() {
-  phoneKit ??= [mergeGeometries([
-    painted(new RoundedBoxGeometry(0.074, 0.155, 0.009, 2, 0.004), 0x0b0c0e), painted(new THREE.PlaneGeometry(0.067, 0.146).translate(0, 0, 0.0052), 0x9fc4ea),
-    painted(new THREE.PlaneGeometry(0.056, 0.05).translate(0, 0.036, 0.0056), 0xf4f1ea), painted(new THREE.PlaneGeometry(0.056, 0.012).translate(0, -0.01, 0.0056), 0x5fb878),
-    painted(new THREE.PlaneGeometry(0.02, 0.026).rotateY(Math.PI).translate(-0.02, 0.055, -0.0052), 0x2a2d31),
-  ]), new THREE.MeshBasicMaterial({ vertexColors: true })];
-  return new THREE.Mesh(...phoneKit);
-}
+let bagKit: [THREE.BufferGeometry[], THREE.Material] | null = null;
 function makeBag() {
   // paper shopping bags; the origin is the top of the handles
   bagKit ??= [([[0xb08a5c, 0x7d5f3c], [0xe9e4da, 0x8f1d24], [0x1f3f3a, 0xc9b48a], [0xd98a86, 0xf3ece4]] as const).map(([paper, trim]) => mergeGeometries([
@@ -217,6 +210,8 @@ function makeBag() {
   return new THREE.Mesh(bagKit[0][Math.floor(Math.random() * bagKit[0].length)], bagKit[1]);
 }
 
+/** Those who hold the phone sideways, in both hands. */
+const PHOTO_WIDE = new Set(['m01', 'm03', 'm05', 'm07', 'f02', 'f05', 'f06', 'f08']);
 let next = 0, standIn = 0;
 const UP = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), N = new THREE.Matrix4();
 /** `look` is a helmet colour, or the name of a particular avatar. While that one is still on its way someone else stands in; `wanted` tells who it should be. */
@@ -288,27 +283,76 @@ export function makePerson(role: Role, look?: number | string, cast?: string) {
     if (bag) bag.visible = close && bag.userData.on;
     if (phone) phone.visible = close && held !== '';
   };
-  /** Puts the phone into the hand that the clip uses. */
+  /** Puts the phone into the hand that the clip uses. Taking a picture, the phone is placed first and the hands go to it. */
   const takePhone = (act: Act, on: boolean) => {
-    const id = on ? (act === 'call' ? 'call' : 'text') : '';
+    const id = on ? (act === 'photo' ? 'photo' : act === 'call' ? 'call' : 'text') : '';
     if (id === held) return;
     held = id;
     if (!id) { if (phone) phone.visible = false; return; }
-    const h = grip(name, sex, id as 'text' | 'call');
     phone ??= makePhone();
     phone.visible = close;
+    phone.scale.setScalar(1);
+    if (id === 'photo') { showOn(phone, wide ? 'sideways' : 'upright'); g.add(phone); return; }
+    showOn(phone, 'chat');
+    const h = grip(name, sex, id as 'text' | 'call');
     bone(`${h.side} Hand`).add(phone);
     h.local.decompose(phone.position, phone.quaternion, phone.scale);
   };
+  const wide = PHOTO_WIDE.has(name);
 
+  const digits = [bone('Spine1'), bone('Neck'), ...['L', 'R'].flatMap((s) => [bone(`${s} Hand`), ...[0, 1, 2, 3, 4].flatMap((n) => ['', '1', '2'].map((j) => bone(`${s} Finger${n}${j}`)))])], were = digits.map((b) => b.quaternion.clone());
+  let gripping = false;
+  /** Gives the back and fingers back to the clips, which only write what changes. */
+  const letGo = () => { if (gripping) digits.forEach((b, i) => b.quaternion.copy(were[i])); gripping = false; for (const [n, p] of smiles) boneOf(model, n).position.copy(p); };
+  /** Sets a hand down with the wrist at `at`, fingers pointing along `F` and the palm facing `P` (body space), each finger bent by `curl`. */
+  const lay = (i: number, at: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3, pole: THREE.Vector3, curl: number[][], splay = 0) => {
+    const [u, f, h] = arms[i], s = i ? 'R' : 'L', turn = (v: THREE.Vector3) => v.clone().transformDirection(g.matrixWorld);
+    reach(u, f, h, g.localToWorld(at.clone()), turn(pole));
+    const X = turn(F), Q0 = turn(P); Q0.addScaledVector(X, -Q0.dot(X)).normalize();
+    const K = i ? Q0.clone().cross(X) : X.clone().cross(Q0), sign = Math.sign(bone(`${s} Finger4`).position.z - bone(`${s} Finger1`).position.z), Z = K.multiplyScalar(sign), Y = Z.clone().cross(X), c = Math.sign(Y.dot(Q0));
+    h.quaternion.copy(f.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z))));
+    curl.forEach((q, n) => ['', '1', '2'].forEach((j, k) => bone(`${s} Finger${n + 1}${j}`).quaternion.setFromEuler(new THREE.Euler(0, k ? 0 : (1.5 - n) * splay * sign, c * q[k]))));
+    h.updateMatrixWorld(true);
+  };
+  /** Thumb of hand `i` through two points of body space. */
+  const thumb = (i: number, a: THREE.Vector3, b: THREE.Vector3) => { const s = i ? 'R' : 'L'; aim(bone(`${s} Finger0`), bone(`${s} Finger01`), g.localToWorld(a.clone())); aim(bone(`${s} Finger01`), bone(`${s} Finger02`), g.localToWorld(b.clone())); };
+  const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  let sway = Math.random() * 9;
+  const smiles = new Map<string, THREE.Vector3>();
+  /** Taking a picture: upright in one hand, or sideways between both. */
+  const shoot = () => {
+    const eye = g.worldToLocal(where(bone('Head'))).y + 0.03, X = wide ? 0 : -0.06, y = eye + Math.sin(sway * 1.3) * 0.004, z = (sex === 'f' ? 0.35 : 0.39) + Math.sin(sway * 0.9) * 0.004;
+    phone!.position.set(X, y, z);
+    phone!.rotation.set(0, Math.PI, wide ? Math.PI / 2 : 0);
+    if (wide) for (const i of [0, 1]) { // each end lies between thumb and fingers
+      const x = i ? -1 : 1, end = (x * PHONE.h) / 2;
+      lay(i, v3(end + x * 0.028, y - 0.088, z + 0.028), v3(-x * 0.22, 0.95, 0.12), v3(-x * 0.72, 0, -0.6), v3(x * 0.55, -1, -0.15), [[0.5, 0.9, 0.55], [0.7, 0.95, 0.6], [0.85, 1.0, 0.6], [1.0, 1.0, 0.6]], 0.05);
+      thumb(i, v3(end + x * 0.002, y - 0.045, z - 0.012), v3(end - x * 0.03, y - 0.022, z - 0.016));
+    } else {
+      lay(1, v3(X - 0.036, y - 0.115, z + 0.034), v3(0.2, 0.97, 0.05), v3(0.42, 0, -0.9), v3(-0.55, -1, -0.1), [[0.35, 0.55, 0.35], [0.45, 0.65, 0.4], [0.5, 0.7, 0.45], [0.55, 0.75, 0.5]], 0.06);
+      thumb(1, v3(X - 0.046, y - 0.05, z + 0.0), v3(X - 0.03, y - 0.02, z - 0.016));
+    }
+  };
+  /** Two fingers up beside the face, head tipped towards the hand. */
+  const victory = () => {
+    const tip = (b: THREE.Object3D, by: number) => { const p = b.parent!.getWorldQuaternion(new THREE.Quaternion()), axis = v3(0, 0, 1).transformDirection(g.matrixWorld).applyQuaternion(p.invert()); b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, by)); b.updateMatrixWorld(true); };
+    tip(bone('Neck'), 0.09 + 0.02 * Math.sin(sway * 1.1));
+    const y = g.worldToLocal(where(bone('Head'))).y - 0.13;
+    lay(1, v3(-0.24, y + Math.sin(sway * 1.7) * 0.005, 0.19), v3(-0.1, 1, 0.05), v3(0.08, 0, 1), v3(-0.75, -1, 0.05), [[0.04, 0.05, 0.04], [0.04, 0.05, 0.04], [1.35, 1.6, 1.1], [1.4, 1.6, 1.1]], 0.17);
+    thumb(1, v3(-0.235, y + 0.05, 0.225), v3(-0.262, y + 0.072, 0.24));
+    for (const [s, x] of [['L', 1], ['R', -1]] as const) for (const [n, k] of [['MouthCorner', 1], ['Cheek', 0.4]] as const) { // a smile
+      const b = boneOf(model, s + n), home = smiles.get(s + n) ?? b?.position.clone();
+      if (!b || !home) continue;
+      smiles.set(s + n, home); b.position.copy(home); b.updateMatrixWorld(true);
+      b.position.copy(b.parent!.worldToLocal(where(b).add(v3(0.0075 * x * k, 0.0085 * k, -0.003 * k).applyQuaternion(g.quaternion))));
+    }
+  };
   /** Advances the pose. The stride matches the ground speed (m/s); `act` says what the person does meanwhile. */
   const move = (speed: number, dt: number, act: Act = 'idle') => {
     const r = THREE.MathUtils.smoothstep(speed, walkSpeed * 1.9, runSpeed * 1.25), go = Math.min(1, speed / 0.6), w = go * (1 - r);
     let walking = walk;
-    if (act === 'photo') {
-      const mask = /(Clavicle|UpperArm|Forearm|Hand|Finger)/;
-      want(part(idle, 'arms', mask, false), 1 - go);
-      want(part(`${sex}_text`, 'arms', mask, true), 1 - go);
+    if (act === 'photo' || act === 'pose') {
+      want(idle, 1 - go);
       want(walk, w);
     } else {
       want(`${sex}_${act}`, 1 - go);
@@ -326,18 +370,11 @@ export function makePerson(role: Role, look?: number | string, cast?: string) {
     mixer.update(dt);
     takePhone(act, (act === 'text' || act === 'call' || act === 'photo') && r < 0.3);
     if (!close) return;
-    if (act === 'photo' && go < 0.5) {
-      // both hands lift the phone to eye level; the wrist follows from the way the phone sits in the hand
+    if ((act === 'photo' || act === 'pose') && go < 0.5) {
+      digits.forEach((b, i) => were[i].copy(b.quaternion)); gripping = true;
+      sway += dt;
       g.updateMatrixWorld(true);
-      const h = grip(name, sex, 'text'), k = h.side === 'L' ? 0 : 1, eye = where(bone('Head')).y + 0.05, x = k ? -1 : 1;
-      const at = g.localToWorld(new THREE.Vector3(0, eye - g.position.y, 0.4)), back = new THREE.Vector3(0, 0, -1).transformDirection(g.matrixWorld);
-      M.multiplyMatrices(phoneFrame(at, back, UP), N.copy(h.local).invert());
-      const to = new THREE.Vector3().setFromMatrixPosition(M), pole = (s: number) => new THREE.Vector3(s * 0.6, -1, -0.1).transformDirection(g.matrixWorld);
-      reach(...arms[k], to, pole(x));
-      const [, fore, hand] = arms[k];
-      hand.quaternion.copy(fore.getWorldQuaternion(P).invert().multiply(Q.setFromRotationMatrix(M.extractRotation(M))));
-      const l = g.worldToLocal(to.clone());
-      reach(...arms[1 - k], g.localToWorld(l.set(-l.x, l.y, l.z)), pole(-x));
+      if (act === 'photo') shoot(); else victory();
     }
     if (bag?.visible) { // hangs from the fingers and swings with the stride
       const s = bagArm ? 'R' : 'L', f = bone(`${s} Finger21`);
@@ -367,10 +404,6 @@ export function makePerson(role: Role, look?: number | string, cast?: string) {
     b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, by));
     b.updateMatrixWorld(true);
   };
-  const digits = [bone('Spine1'), bone('Neck'), ...['L', 'R'].flatMap((s) => [bone(`${s} Hand`), ...[0, 1, 2, 3, 4].flatMap((n) => ['', '1', '2'].map((j) => bone(`${s} Finger${n}${j}`)))])], were = digits.map((b) => b.quaternion.clone());
-  let gripping = false;
-  /** Gives the back and fingers back to the clips, which only write what changes. */
-  const letGo = () => { if (gripping) digits.forEach((b, i) => b.quaternion.copy(were[i])); gripping = false; };
   /** Riding pose: seated, with both hands placed on the grips. */
   const ride = (dt: number) => {
     want('m_sit', 1);

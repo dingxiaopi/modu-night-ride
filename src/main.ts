@@ -75,7 +75,7 @@ addEventListener('resize', resize);
 const sharpness = steadyScale(Math.min(devicePixelRatio, isTouch ? 1.1 : 1.5), Math.min(devicePixelRatio, isTouch ? 1.5 : 2), resize);
 resize();
 
-const { walls, street, river } = buildCity(map, scene), { lamps, signals } = street;
+const { walls, sunk, street, river } = buildCity(map, scene), { lamps, signals } = street;
 
 bakeLamps(renderer, lamps, map.buildings);
 lampLit(scene);
@@ -134,6 +134,15 @@ let money = Number.isFinite(saved.money) ? saved.money! : 200, wanted = 0, unsee
 const me = () => player.car ?? player;
 const distMe = (o: { x: number; z: number }) => Math.hypot(o.x - me().x, o.z - me().z);
 
+/** Nobody ends up in the river, whatever pushed them: back to the last dry spot. Bridges count as dry. */
+const dryAt = new WeakMap<object, P2>();
+function ashore(o: { x: number; z: number; v?: number }) {
+  const was = dryAt.get(o);
+  if (!sunk(o.x, o.z)) { if (was) { was[0] = o.x; was[1] = o.z; } else dryAt.set(o, [o.x, o.z]); return; }
+  if (was && Math.hypot(was[0] - o.x, was[1] - o.z) < 30) { o.x = was[0]; o.z = was[1]; }
+  else { const n = graph.nodes[graph.nearest(o.x, o.z, usable)]; o.x = n.x; o.z = n.z; }
+  if (o.v !== undefined) o.v *= 0.2;
+}
 /** Random drivable node in a ring around the player, on the same bank. */
 function nodeNear(min: number, max: number) {
   for (let k = 0; k < 400; k++) {
@@ -268,7 +277,7 @@ function placePed(p: Ped, min: number, max: number, alone = false) {
     if (Math.random() < 0.45) { // one poses with the skyline behind, the other takes the picture
       const x = v.x - fx * 2.3, z = v.z - fz * 2.3;
       if (!dry(x, z)) continue;
-      Object.assign(p, { h: v.h + Math.PI, still: v.h + Math.PI, act: 'idle' });
+      Object.assign(p, { h: v.h + Math.PI, still: v.h + Math.PI, act: 'pose' });
       join(p, x, z, v.h, v.h, 'photo');
     } else {
       const x = v.x + fz * 1.05 - fx * 0.15, z = v.z - fx * 1.05 - fz * 0.15, a = Math.atan2(x - v.x, z - v.z);
@@ -462,8 +471,10 @@ function toggleCar() {
     if (Math.abs(c.v) > 8) return say('车速太快，先减速', 1.5);
     c.driver = 'none';
     player.car = null;
-    player.x = c.x + Math.cos(c.h) * (SPECS[c.kind].r + 0.7);
-    player.z = c.z - Math.sin(c.h) * (SPECS[c.kind].r + 0.7);
+    // off on the left, else on the right, else behind or in front: never through a railing or a wall
+    const w = SPECS[c.kind].r + 0.7, l = SPECS[c.kind].len / 2 + 0.6, at = ([s, f]: number[]) => ({ x: c.x + Math.cos(c.h) * s + Math.sin(c.h) * f, z: c.z - Math.sin(c.h) * s + Math.cos(c.h) * f });
+    const room = (q: { x: number; z: number }) => walls.ray(c.x, c.z, q.x, q.z) === 1 && !sunk(q.x, q.z) && !walls.resolve({ ...q }, 0.35);
+    Object.assign(player, [[w, 0], [-w, 0], [0, -l], [0, l]].map(at).find(room) ?? { x: c.x, z: c.z });
     player.h = c.h;
     walls.resolve(player, 0.35);
     street.posts(player, 0.25);
@@ -860,7 +871,7 @@ function updatePed(p: Ped, dt: number) {
     p.cross = null;
     act = 'idle';
     p.paired = false; // the company breaks up
-    if (p.act === 'talk' || p.act === 'listen' || p.act === 'photo') p.act = 'look';
+    if (p.act === 'talk' || p.act === 'listen' || p.act === 'photo' || p.act === 'pose') p.act = 'look';
     const away = Math.atan2(p.x - me().x, p.z - me().z);
     p.h += wrap(away - p.h) * Math.min(1, dt * 6);
   } else if (p.still !== null) {
@@ -869,7 +880,7 @@ function updatePed(p: Ped, dt: number) {
       if (!mate) act = 'look';
       else act = (Math.sin(time.value * 0.45 + (p.leads ? p : mate).phase * 5) > 0) === p.leads ? 'talk' : 'listen'; // they take turns
     }
-    const sway = act === 'look' ? 0.35 : mate || act === 'photo' ? 0.04 : 0.15;
+    const sway = act === 'look' ? 0.35 : mate || act === 'photo' || act === 'pose' ? 0.04 : 0.15;
     p.h += wrap(p.still + Math.sin(time.value * 0.13 + Math.abs(p.phase) * 9) * sway - p.h) * Math.min(1, dt);
   } else if (mate && !p.leads && mate.still === null) { // walks, waits and crosses beside a friend
     const tx = mate.x + Math.cos(mate.h) * 0.7, tz = mate.z - Math.sin(mate.h) * 0.7, ahead = (tx - p.x) * Math.sin(mate.h) + (tz - p.z) * Math.cos(mate.h);
@@ -911,7 +922,7 @@ function updatePed(p: Ped, dt: number) {
     if (p.jam > 1.2) { p.jam = 0; p.cross = null; turnBack(p); }
   }
   const eye = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), umbrella = rain.value > 0.2 && !p.panic && peds.indexOf(p) % 5 < 3;
-  if (rain.value > 0.2 && (act === 'photo' || (umbrella && (act === 'text' || act === 'call')))) act = sp ? 'idle' : 'look'; // the phone stays dry
+  if (rain.value > 0.2 && (act === 'photo' || act === 'pose' || (umbrella && (act === 'text' || act === 'call')))) act = sp ? 'idle' : 'look'; // the phone stays dry
   p.m.lod(eye);
   if ((p.late += dt) > (eye < 35 ? 0 : eye < 70 ? 0.03 : 0.06)) { // fewer poses per second in the distance
     p.m.move(sp, p.late, act); p.late = 0;
@@ -1245,6 +1256,12 @@ function step(dt: number) {
     if (c.mate && distMe(c) > 170) { const n = nodeNear(120, 260); if (n >= 0 && placeOnRoad(c, n)) { c.driver = 'ai'; c.hp = 100; } } // out of sight, back to work
   }
   collideCars();
+  if (!tube) {
+    for (const c of cars) if (c.driver !== 'ai') ashore(c);
+    ashore(player); // on foot; riding, it follows the vehicle
+    for (const p of peds) ashore(p);
+    for (const o of officers) if (o.out) ashore(o);
+  }
   if (ridden && ridden === player.car && health - ridden.hp > 1.5) { sound?.crash(health - ridden.hp); spill((health - ridden.hp) * 2.2); shake = Math.min(0.35, shake + (health - ridden.hp) * 0.018); }
   if (!tube) for (const p of peds) updatePed(p, dt);
   for (const c of cars) {

@@ -430,7 +430,7 @@ const GLSL_NOISE = `
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
   vec3 fogged(vec3 c, float d){ return mix(fogColor + vec3(.055, .04, .055) * smoothstep(1300., 3600., d), c, exp(-d * d * ${(FOG_DENSITY * FOG_DENSITY).toExponential(4)})); }`;
 
-export interface City { walls: Walls; street: Street; mirror: Mirror; river: (dt: number) => void }
+export interface City { walls: Walls; /** In the water and not on a bridge. */ sunk: (x: number, z: number) => boolean; street: Street; mirror: Mirror; river: (dt: number) => void }
 
 export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const f = new Facades(), beacons: number[][] = [[406, 634, 268], [418, 421, 83], [575, 494, 158], [-165.5, 469, -431.5]];
@@ -677,6 +677,18 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     walls.add(p, q, true);
     parapet.push([p, q]);
   }
+  // where the balustrade stops for a bridge, close the bank right up to the bridge railing
+  const deck = (x: number, z: number, slack = 0) => bridges.some((w) => w.p.some((b, i) => {
+    if (!i) return false;
+    const a = w.p[i - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, s = (x - a[0]) * ux + (z - a[1]) * uz, t = (z - a[1]) * ux - (x - a[0]) * uz;
+    return Math.abs(t) < (w.n === WAIBAIDU ? WALK : w.w / 2 + 1) + slack && s > (i === 1 ? -9 : -1) && s < l + (i === w.p.length - 1 ? 9 : 1);
+  }));
+  for (const r of map.water) r.forEach((a, i) => {
+    const b = r[(i + 1) % r.length], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5), at = (k: number): P2 => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
+    for (let k = 0; k < n; k++) { const p = at(k), q = at(k + 1), m: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; if (crossing(...m) && !deck(...m)) walls.add(p, q, true); }
+  });
+  /** In the water, and not on a bridge over it. */
+  const sunk = (x: number, z: number) => map.water.some((r) => pointIn(x, z, r)) && !deck(x, z, 0.1);
   const { minX, maxX, minZ, maxZ } = map.bounds;
   walls.addRing([[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]], () => false);
 
@@ -755,7 +767,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   sky.frustumCulled = false;
   scene.add(sky);
   fuse(scene);
-  return { walls, street, mirror, river: buildRiver(scene) };
+  return { walls, sunk, street, mirror, river: buildRiver(scene) };
 }
 
 const SHOPS = ['沪上生煎馆', '老弄堂面馆', '阿婆葱油饼', '兰州牛肉面', '城隍糕团店', '江南小笼', '福兴烟杂店', '好邻便利店', '康泰大药房', '旺角茶餐厅', '蓝湾咖啡', '梧桐书店', '春风理发店', '永兴五金', '鸿运水果', '丽人美甲', '申城旗袍', '大光明眼镜', '海上花烘焙', '阿强修车行', '四季鲜花', '川味火锅', '渔家海鲜', '时光照相馆', '宏达房产', '金凤珠宝', '快捷干洗', '本帮菜馆', '夜归人烧烤', '茶语奶茶', '东方棋牌室', '外滩小酒馆',
