@@ -77,7 +77,8 @@ export function crowd(names: string[], seats: Seat[], light: (y: number, up: num
     return made.get(key)!;
   };
   return async (shift: number) => {
-    const far = await get(shift, false), near = await get(shift, true);
-    return new THREE.LOD().addLevel(new THREE.Mesh(near, mat), 0).addLevel(new THREE.Mesh(far, mat), 16, 0.1);
+    const o = new THREE.LOD().addLevel(new THREE.Mesh(await get(shift, false), mat), 16, 0.1);
+    get(shift, true).then((g) => o.addLevel(new THREE.Mesh(g, mat), 0)); // the light version fills in meanwhile
+    return o;
   };
 }

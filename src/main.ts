@@ -161,7 +161,6 @@ for (let i = 0; i < SCOOTERS; i++) {
   const c = spawnCar('ebike', 0, 0, 0, 'ai', i + 1);
   for (let k = 0; k < 20; k++) { const n = nodeNear(15, 260); if (n >= 0 && placeOnRoad(c, n)) break; }
 }
-spawnCar('ebike', start.x + 1.5, start.z + 2, 0.3, 'none');
 
 const pedWays = [...map.walks.filter((w) => w.k !== 'steps').map((w) => ({ p: w.p, o: 0.7 })),
   ...map.roads.filter((r) => r.w >= 7 && !r.b).map((r) => ({ p: r.p, o: r.w / 2 + 2.9 }))].filter((w) => w.p.length > 1);
@@ -493,21 +492,33 @@ const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 60, 32, 1, tr
   beacon.add(ring);
 }
 scene.add(beacon);
+/** The nearest bit of pavement: not in the road, the river or a wall. */
+function kerbside(n: (typeof graph.nodes)[number], room = 0.8) {
+  const e = n.e.find((q) => !q.tunnel) ?? n.e[0], b = graph.nodes[e.to], l = Math.hypot(b.x - n.x, b.z - n.z) || 1;
+  for (const out of [e.w / 2 + 1.3, e.w / 2 + 2.4, e.w / 2 + 4]) for (const on of [4, 9, 0, 14, 19]) for (const s of [1, -1]) {
+    if (on > l + 4) continue;
+    const p = { x: n.x + ((b.x - n.x) / l) * on - ((b.z - n.z) / l) * s * out, z: n.z + ((b.z - n.z) / l) * on + ((b.x - n.x) / l) * s * out };
+    if (!(onRoad(p.x, p.z) || wet(p.x, p.z) || walls.resolve({ ...p }, 0.5) || street.posts({ ...p }, 0.5) || !street.clear(p.x, p.z, room))) return p;
+  }
+  return null;
+}
+/** Puts the player on the pavement near `n`, the scooter beside the kerb. */
+function setDown(n: (typeof graph.nodes)[number]) {
+  const p = kerbside(n, 3) ?? kerbside(n) ?? { x: n.x, z: n.z }, l = Math.hypot(n.x - p.x, n.z - p.z) || 1, ux = (n.x - p.x) / l, uz = (n.z - p.z) / l, side = { x: p.x - uz * 1.7, z: p.z + ux * 1.7 };
+  Object.assign(player, { car: null, x: p.x, z: p.z, h: Math.atan2(ux, uz) });
+  walls.resolve(side, 0.5); street.posts(side, 0.5);
+  spawnCar('ebike', side.x, side.z, Math.atan2(-uz, ux), 'none');
+}
 /** Whoever is waiting at the kerb: the shop's runner with the bag, then the customer. The last one strolls off home. */
 const greeters = [0, 1].map(() => { const m = makePerson('civilian'); scene.add(m.group); reflectWithin(m.group, 32); m.group.visible = false; return { m, x: 0, z: 0, h: 0, leaving: 0, here: false }; });
 function meet(node: number) {
   const n = graph.nodes[node], [now, old] = [greeters.shift()!, greeters[0]];
   greeters.push(now);
   if (old.here) old.leaving = 7;
-  const e = n.e.find((q) => !q.tunnel) ?? n.e[0], b = graph.nodes[e.to], l = Math.hypot(b.x - n.x, b.z - n.z) || 1;
-  now.here = false; now.leaving = 0;
-  // the nearest bit of pavement: not in the road, the river or a wall
-  for (const out of [e.w / 2 + 1.3, e.w / 2 + 2.4, e.w / 2 + 4]) for (const on of [4, 9, 0]) for (const s of [1, -1]) {
-    if (now.here) continue;
-    const p = { x: n.x + ((b.x - n.x) / l) * on - ((b.z - n.z) / l) * s * out, z: n.z + ((b.z - n.z) / l) * on + ((b.x - n.x) / l) * s * out };
-    if (onRoad(p.x, p.z) || wet(p.x, p.z) || walls.resolve({ ...p }, 0.5) || street.posts({ ...p }, 0.5)) continue;
-    Object.assign(now, p, { h: Math.atan2(n.x - p.x, n.z - p.z), here: true });
-  }
+  now.leaving = 0;
+  const p = kerbside(n);
+  now.here = !!p;
+  if (p) Object.assign(now, p, { h: Math.atan2(n.x - p.x, n.z - p.z) });
 }
 const camDist = (o: { x: number; z: number }) => Math.hypot(o.x - camera.position.x, o.z - camera.position.z);
 function updateGreeters(dt: number) {
@@ -587,6 +598,7 @@ function nextOrder() {
   for (let k = 0; k < 5 && !(mission.offers = makeOffers()).length; k++);
   take(0);
 }
+setDown(start);
 nextOrder();
 /** Jolts slop the soup about. */
 function spill(amount: number) {
@@ -999,10 +1011,10 @@ function respawn(title: string, fine: number) {
     if (player.car) player.car.driver = 'none';
     for (const c of cars.filter((q) => q.driver === 'cop')) removeCar(c);
     const n = graph.nodes[nodeNear(150, 400)] ?? start;
-    Object.assign(player, { car: null, x: n.x, z: n.z, hp: 100 });
+    player.hp = 100;
     const old = cars.find((c) => c.kind === 'ebike' && c.driver === 'none');
     if (old) removeCar(old);
-    spawnCar('ebike', n.x + 1.5, n.z + 1.5, 0, 'none');
+    setDown(n);
     money -= fine;
     wanted = bust = unseen = 0;
     nextOrder();

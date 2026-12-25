@@ -41,6 +41,7 @@ body > div, #map { position: fixed; text-shadow: 0 1px 4px #000; }
 #fade { inset: 0; display: grid; place-items: center; font-size: 44px; font-weight: 700; background: #000; opacity: 0; transition: opacity .6s; pointer-events: none; z-index: 3; }
 #fade.on { opacity: 1; transition: none; }
 #intro { inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; padding-left: 9vw; background: linear-gradient(90deg, #060812e6 25%, #06081200 75%); }
+#intro:has(#start:disabled) { background: linear-gradient(90deg, #060812f0 25%, #06081240 80%), url(/cover.webp) center / cover; }
 #intro h1 { margin: 0; font-size: 72px; line-height: 1.1; }
 #intro ul { list-style: none; margin: 12px 0 28px; padding: 0; }
 #intro b { display: inline-block; min-width: 92px; color: #ffc21a; }

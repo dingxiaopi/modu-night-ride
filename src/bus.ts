@@ -49,6 +49,18 @@ function shell(band: number) {
   g.push(round(BUS.w, 0.62, 0.3, 0.1, 0, 0.56, L - 0.13, band), round(BUS.w - 0.02, 0.3, 0.24, 0.08, 0, 0.98, L - 0.12, white), box(1.5, 0.16, 0.02, 0, 0.44, L + 0.025, black));
   g.push(round(BUS.w, 1.05, 0.28, 0.1, 0, 0.78, -L + 0.13, band), box(1.7, 0.42, 0.02, 0, 0.72, -L - 0.015, 0x15171b), round(BUS.w - 0.02, 0.3, 0.24, 0.08, 0, 1.4, -L + 0.12, white));
   for (const s of [-1, 1]) g.push(box(0.12, 1.5, 0.12, s * (W - 0.07), 1.85, L - 0.1, black), box(0.12, 1.2, 0.12, s * (W - 0.07), 2.0, -L + 0.1, black));
+  // panel joints, filler flaps, side markers and the gutter along the roof
+  const deep = new THREE.Color(band).multiplyScalar(0.45).getHex();
+  for (const s of [-1, 1]) {
+    for (const z of [-4.55, -3.75, -1.75, -0.85, 0.75, 1.6, 3.42, 4.6]) if (s > 0 || !DOORS.some(([p, q]) => z > p - 0.06 && z < q + 0.06)) g.push(box(0.004, 0.72, 0.008, s * (W + 0.001), 0.66, z, deep));
+    for (const z of [-4.2, -1.3, 1.2, 3.3]) if (s > 0 || !DOORS.some(([p, q]) => z > p - 0.1 && z < q + 0.1)) g.push(round(0.02, 0.035, 0.09, 0.008, s * (W + 0.004), 0.4, z, 0xff8a10));
+    g.push(box(0.03, 0.025, BUS.len - 0.5, s * (W - 0.005), HEAD + 0.09, 0, 0xb9bec4));
+    g.push(round(0.36, 0.24, 0.05, 0.03, s * 0.94, 0.75, L + 0.0, 0x101216), round(0.17, 0.72, 0.05, 0.03, s * 1.1, 1.06, -L + 0.0, 0x101216)); // lamp surrounds
+    g.push(paint(new THREE.CylinderGeometry(0.007, 0.007, 0.95, 6).rotateZ(s * 1.12).translate(s * 0.48, 1.36, L + 0.03), 0x0a0b0d), paint(new THREE.CylinderGeometry(0.01, 0.01, 0.42, 6).rotateZ(s * 0.75).translate(s * 0.2, 1.26, L + 0.04), 0x15171a)); // wipers
+  }
+  for (let i = 0; i < 4; i++) g.push(box(1.44, 0.018, 0.02, 0, 0.385 + i * 0.037, L + 0.034, 0x3a3d42));
+  for (let i = 0; i < 8; i++) g.push(box(1.62, 0.02, 0.02, 0, 0.545 + i * 0.05, -L - 0.024, 0x3a3d42));
+  g.push(box(BUS.w - 0.24, 0.03, 0.03, 0, 1.12, L + 0.0, black), round(BUS.w - 0.1, 0.34, 0.1, 0.04, 0, 2.67, L - 0.035, 0x0d0e11), box(0.46, 0.15, 0.012, 0, 0.62, L + 0.026, 0x0b3fb4), box(0.46, 0.15, 0.012, 0, 0.42, -L - 0.024, 0x0b3fb4)); // sign visor, plates
   g.push(box(BUS.w - 0.2, 0.04, BUS.len - 0.5, 0, 0.26, 0, 0x050505));
   return mergeGeometries(g);
 }
@@ -95,15 +107,21 @@ function saloon() {
 
 function signs() {
   const c = document.createElement('canvas'), g = c.getContext('2d')!;
-  c.width = 512; c.height = 64 * ROUTES.length;
+  c.width = 1024; c.height = 64 * ROUTES.length;
   g.fillStyle = '#050403'; g.fillRect(0, 0, c.width, c.height);
   g.font = '600 44px "PingFang SC", "Microsoft YaHei", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffb020';
   ROUTES.forEach((t, i) => g.fillText(t, 256, i * 64 + 34, 490));
   g.fillStyle = '#050403'; // LED dots
   for (let x = 0; x < 512; x += 4) g.fillRect(x, 0, 1, c.height);
   for (let y = 0; y < c.height; y += 4) g.fillRect(0, y, 512, 1);
+  // right half: advertisements for the driver's side, 4 x 0.62 m
+  ([['鲜肉月饼 现烤现卖', '老字号 · 趁热吃', '#e8b020', '#a8201a', '#fff4d8'], ['浦江夜游', '每晚七点 十六铺码头', '#1a2f80', '#6a3aa0', '#ffffff'], ['周末 去江边走走', '全程亲水步道 免费开放', '#0f6a58', '#6ab87a', '#ffffff'], ['点外卖 上魔都外卖', '热食速递 准时送到', '#f2b400', '#ffd860', '#17140a']] as const).forEach(([a, b, c0, c1, ink], i) => {
+    const y = i * 128, q = g.createLinearGradient(512, y, 1024, y + 80); q.addColorStop(0, c0); q.addColorStop(1, c1); g.fillStyle = q; g.fillRect(512, y, 512, 80);
+    g.fillStyle = 'rgba(255,255,255,.14)'; for (let k = 0; k < 5; k++) { g.beginPath(); g.arc(860 + k * 38, y + 60 - k * 9, 44, 0, 7); g.fill(); }
+    g.fillStyle = ink; g.textAlign = 'left'; g.font = '800 42px "PingFang SC", "Microsoft YaHei", sans-serif'; g.fillText(a, 528, y + 31, 350); g.font = '500 19px "PingFang SC", "Microsoft YaHei", sans-serif'; g.fillText(b, 530, y + 65, 300);
+  });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.9, 1.9, 1.9) });
+  return new THREE.MeshBasicMaterial({ map: t, vertexColors: true });
 }
 
 let kit: { shells: THREE.BufferGeometry[]; saloon: THREE.BufferGeometry; glass: THREE.BufferGeometry; lamps: THREE.BufferGeometry; brake: THREE.BufferGeometry; wheel: THREE.BufferGeometry; signs: THREE.BufferGeometry[]; sign: THREE.Material } | null = null;
@@ -128,9 +146,12 @@ export function buildBus(cast: Promise<void>) {
           hot(new RoundedBoxGeometry(0.13, 0.42, 0.05, 2, 0.02).translate(s * 1.1, 1.06, -L - 0.015), 1.0, 0.03, 0.02)])]),
       brake: mergeGeometries([...[-1, 1].map((s) => new THREE.BoxGeometry(0.17, 0.46, 0.05).translate(s * 1.1, 1.06, -L - 0.025)), new THREE.BoxGeometry(0.9, 0.05, 0.04).translate(0, 2.6, -L - 0.01)]),
       signs: ROUTES.map((_, i) => {
-        const g = mergeGeometries([new THREE.PlaneGeometry(1.75, 0.24).translate(0, 2.68, L + 0.012), new THREE.PlaneGeometry(1.3, 0.2).rotateY(-Math.PI / 2).translate(-W - 0.012, 2.72, 2.1), new THREE.PlaneGeometry(1.2, 0.18).rotateY(Math.PI).translate(0, 2.76, -L - 0.012)]);
-        const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / ROUTES.length);
-        return g;
+        const g = mergeGeometries([new THREE.PlaneGeometry(1.9, 0.26).translate(0, 2.67, L + 0.018), new THREE.PlaneGeometry(1.3, 0.2).rotateY(-Math.PI / 2).translate(-W - 0.012, 2.72, 2.1), new THREE.PlaneGeometry(1.2, 0.18).rotateY(Math.PI).translate(0, 2.76, -L - 0.012)]);
+        const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) / 2, 1 - (i + 1 - uv.getY(k)) / ROUTES.length);
+        const ad = new THREE.PlaneGeometry(4, 0.625).rotateY(Math.PI / 2).translate(W + 0.006, 0.69, 0.08), av = ad.attributes.uv;
+        for (let k = 0; k < av.count; k++) av.setXY(k, 0.5 + av.getX(k) / 2, 1 - ((i % 4) * 128 + (1 - av.getY(k)) * 80) / (64 * ROUTES.length));
+        const tone = (q: THREE.BufferGeometry, v: number) => q.setAttribute('color', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 3).fill(v), 3));
+        return mergeGeometries([tone(g, 1.9), tone(ad, 0.42)]); // lit letters; a printed panel under street lamps
       }),
     };
   }

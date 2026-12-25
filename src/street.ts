@@ -28,6 +28,8 @@ export interface Street {
   update(x: number, z: number, dt: number): void;
   /** Knocks over light props under a moving vehicle; returns how many were hit. */
   knock(x: number, z: number, h: number, v: number, r: number): number;
+  /** True when no bike, bin or bollard stands within `r`. */
+  clear(x: number, z: number, r: number): boolean;
   /** Pushes a circle out of tree trunks and poles. */
   posts(p: { x: number; z: number }, r: number): boolean;
 }
@@ -559,6 +561,10 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
         q.t = 1e-3; q.h = v < 0 ? h + Math.PI : h; q.v = Math.abs(v); falling.push(q); n++;
       }
       return n;
+    },
+    clear(x, z, r) {
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (props.at(x + i * CELL, z + j * CELL).some((q) => !q.t && Math.hypot(q.x - x, q.z - z) < r)) return false;
+      return true;
     },
     posts(p, r) {
       let hit = false;
