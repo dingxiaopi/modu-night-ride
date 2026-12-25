@@ -1,4 +1,5 @@
 // Everything at street level: plane trees, lamps, signals, crossings, shelters, bikes, bridges.
+import { vehiclePart } from './vehicles';
 import { buildStalls, type Stall } from './stalls';
 import { WAIBAIDU } from './waibaidu';
 import * as THREE from 'three';
@@ -117,70 +118,8 @@ const trunk = (fine = true) => mergeGeometries([
 
 // ---- props
 const GREY = 0x9298a0, DARK = 0x121316;
-/** Shared bike facing +z. Pure white parts take the operator's colour; `fine` adds spokes, basket wire and running gear. */
-export function bike(fine: boolean) {
-  const out: THREE.BufferGeometry[] = [], add = (g: THREE.BufferGeometry, c: number) => out.push(paint(g, c)), W = 0xffffff;
-  const R = 0.33, F = 0.55, B = -0.52, seg = fine ? 26 : 12;
-  const tube = (pts: number[][], r: number, c: number, n = fine ? 12 : 5) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => V(x, y, z))), n, r, fine ? 8 : 4), c);
-  const pair = (f: (x: number) => void) => { f(-1); f(1); };
-  /** Curved strip over a wheel, `a0`..`a1` radians from straight ahead, over the top, towards the back. */
-  const guard = (z: number, a0: number, a1: number, c: number) => {
-    const g = new THREE.CylinderGeometry(R + 0.03, R + 0.03, 0.066, fine ? 14 : 6, 1, true, a0, a1 - a0).rotateZ(Math.PI / 2).translate(0, R, z), k = g.clone();
-    const ix = k.index!.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; }
-    k.computeVertexNormals(); add(g, c); add(k, c);
-  };
-  for (const z of [F, B]) {
-    add(new THREE.TorusGeometry(R - 0.021, 0.021, fine ? 8 : 4, seg).rotateY(Math.PI / 2).translate(0, R, z), DARK);
-    add(new THREE.CylinderGeometry(0.032, 0.032, 0.1, fine ? 12 : 6).rotateZ(Math.PI / 2).translate(0, R, z), GREY);
-    if (fine) {
-      add(new THREE.TorusGeometry(R - 0.047, 0.009, 5, seg).rotateY(Math.PI / 2).translate(0, R, z), 0xc0c5ca);
-      for (let i = 0; i < 16; i++) { const a = (i * Math.PI) / 8, s = i % 2 ? 0.028 : -0.028; add(rod(V(s, R + Math.sin(a + 0.25) * 0.03, z + Math.cos(a + 0.25) * 0.03), V(0, R + Math.sin(a) * 0.28, z + Math.cos(a) * 0.28), 0.0022, 3), 0xb4b9be); }
-    } else for (let i = 0; i < 3; i++) add(box(0.006, 0.56, 0.01, 0, 0, 0).rotateX(i * 1.047).translate(0, R, z), GREY);
-  }
-  // step-through frame: one fat sweeping tube, twin stays, raked fork
-  tube([[0, 0.8, 0.36], [0, 0.6, 0.31], [0, 0.4, 0.14], [0, 0.32, -0.06]], 0.036, W, fine ? 18 : 6);
-  tube([[0, 0.7, 0.35], [0, 0.55, 0.2], [0, 0.5, -0.02], [0, 0.55, -0.13]], 0.02, W);
-  add(rod(V(0, 0.3, -0.06), V(0, 0.7, -0.17), 0.028, fine ? 10 : 5), W);
-  add(rod(V(0, 0.68, -0.165), V(0, 0.87, -0.215), 0.016, 6), GREY);
-  add(rod(V(0, 0.68, 0.33), V(0, 0.92, 0.27), 0.03, fine ? 12 : 5), W);
-  pair((x) => {
-    tube([[x * 0.02, 0.32, -0.07], [x * 0.055, 0.31, -0.22], [x * 0.062, R, B]], 0.012, W, 6);
-    tube([[x * 0.02, 0.6, -0.15], [x * 0.055, 0.52, -0.28], [x * 0.062, R, B]], 0.01, W, 6);
-    tube([[x * 0.045, 0.68, 0.335], [x * 0.056, 0.5, 0.42], [x * 0.056, R, F]], 0.015, W, 6);
-  });
-  guard(F, 0.5, 2.75, W); guard(B, 0.75, 3.05, W);
-  // swept handlebar, grips and brake levers
-  add(rod(V(0, 0.9, 0.275), V(0, 1.02, 0.245), 0.016, 6), GREY);
-  tube([[-0.29, 1.06, 0.1], [-0.2, 1.06, 0.2], [0, 1.02, 0.25], [0.2, 1.06, 0.2], [0.29, 1.06, 0.1]], 0.012, 0x3a3d42, fine ? 18 : 6);
-  pair((x) => add(rod(V(x * 0.225, 1.06, 0.18), V(x * 0.3, 1.06, 0.085), 0.019, fine ? 8 : 4), DARK));
-  // saddle: broad tail, narrow nose
-  { const g = new THREE.SphereGeometry(1, fine ? 14 : 7, fine ? 8 : 4), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i); p.setXYZ(i, p.getX(i) * (0.088 - 0.055 * Math.max(0, z + 0.15)), 0.895 + y * 0.04 + (z < -0.3 ? 0.012 : 0), -0.2 + z * 0.145); }
-    g.computeVertexNormals(); add(g, DARK); }
-  if (fine) {
-    // open wire basket on the head tube
-    const x0 = 0.15, x1 = 0.185, z0 = 0.36, y0 = 0.77, y1 = 0.99;
-    for (const [y, k] of [[y0, 0], [0.88, 0.5], [y1, 1]]) { const w = x0 + (x1 - x0) * k, d0 = z0 - 0.01 * k, d1 = 0.6 + 0.05 * k, r = k === 1 ? 0.007 : 0.004;
-      for (const [a, b] of [[[-w, d0], [w, d0]], [[w, d0], [w, d1]], [[w, d1], [-w, d1]], [[-w, d1], [-w, d0]]]) add(rod(V(a[0], y, a[1]), V(b[0], y, b[1]), r, 4), 0x2a2d31); }
-    for (let i = 0; i <= 8; i++) { const t = i / 4 - 1; add(rod(V(t * x0, y0, 0.6), V(t * x1, y1, 0.65), 0.003, 3), 0x2a2d31); add(rod(V(t * x0, y0, z0), V(t * x0, y0, 0.6), 0.003, 3), 0x2a2d31);
-      pair((x) => { if (i < 8) add(rod(V(x * x0, y0, z0 + (i / 8) * 0.24), V(x * x1, y1, z0 - 0.01 + (i / 8) * 0.3), 0.003, 3), 0x2a2d31); }); }
-    add(new RoundedBoxGeometry(0.2, 0.1, 0.012, 2, 0.005).rotateX(-0.2).translate(0, 0.88, 0.642), W); // operator's plate
-    // drivetrain, stand and the smart lock over the rear wheel
-    add(new RoundedBoxGeometry(0.02, 0.085, 0.5, 2, 0.009).rotateX(0.02).translate(-0.075, 0.325, -0.29), 0x2c2f34);
-    add(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 18).rotateZ(Math.PI / 2).translate(-0.06, 0.32, -0.06), GREY);
-    add(rod(V(-0.09, 0.32, -0.06), V(-0.1, 0.2, 0.06), 0.011, 6), GREY); add(rod(V(0.07, 0.32, -0.06), V(0.09, 0.44, -0.18), 0.011, 6), GREY);
-    add(box(0.095, 0.022, 0.07, -0.15, 0.195, 0.065), DARK); add(box(0.095, 0.022, 0.07, 0.14, 0.445, -0.185), DARK);
-    add(rod(V(-0.06, 0.3, -0.42), V(-0.17, 0.015, -0.5), 0.011, 6), 0x3a3d42);
-    add(new THREE.TorusGeometry(0.075, 0.017, 6, 14, 4.4).rotateZ(-0.63).rotateX(-0.75).translate(0, 0.6, -0.33), 0x25282c);
-    add(new RoundedBoxGeometry(0.1, 0.075, 0.05, 2, 0.014).translate(0.075, 0.615, -0.345), 0x25282c); add(box(0.018, 0.018, 0.004, 0.09, 0.625, -0.318), 0x40ff80);
-    add(new RoundedBoxGeometry(0.075, 0.075, 0.008, 2, 0.003).rotateX(-0.9).translate(0, 1.055, 0.225), 0xe8e8e8); // QR code
-    add(box(0.045, 0.045, 0.003, 0, 0, 0).rotateX(-0.9).translate(0, 1.0595, 0.2215), 0x202020);
-    add(new THREE.SphereGeometry(0.022, 10, 6, 0, 6.3, 0, 1.6).translate(0.15, 1.07, 0.215), 0xc0c5ca);
-    add(new THREE.CylinderGeometry(0.026, 0.02, 0.05, 12).rotateX(Math.PI / 2).translate(0, 0.7, 0.4), 0x2c2f34);
-  } else add(box(0.34, 0.2, 0.27, 0, 0.88, 0.5), 0x24272b);
-  add(new RoundedBoxGeometry(0.075, 0.035, 0.016, 1, 0.005).translate(0, 0.55, B - 0.31), 0xc01810);
-  return mergeGeometries(out);
-}
+/** Shared bike facing +z, modelled in Blender (scripts/vehicles/build-bike.py). Pure white parts take the operator's colour. */
+export const bike = (fine: boolean) => vehiclePart(fine ? 'bike/near' : 'bike/far');
 const bin = () => mergeGeometries([paint(new RoundedBoxGeometry(0.46, 0.86, 0.42, 2, 0.04).translate(-0.25, 0.53, 0), 0x2c3a44), paint(new RoundedBoxGeometry(0.46, 0.86, 0.42, 2, 0.04).translate(0.25, 0.53, 0), 0x23507e),
   paint(box(1.06, 0.06, 0.5, 0, 1.0, 0), 0x8c9298), paint(box(0.3, 0.12, 0.44, -0.25, 0.78, 0), 0x060606), paint(box(0.3, 0.12, 0.44, 0.25, 0.78, 0), 0x060606), paint(box(1, 0.1, 0.36, 0, 0.05, 0), 0x1a1a1a)]);
 const bollard = () => mergeGeometries([paint(new THREE.CylinderGeometry(0.075, 0.085, 0.8, 10).translate(0, 0.4, 0), 0x55595f), paint(new THREE.CylinderGeometry(0.079, 0.079, 0.09, 10).translate(0, 0.66, 0), 0xe8b020), paint(new THREE.SphereGeometry(0.075, 10, 5, 0, 6.3, 0, 1.6).translate(0, 0.8, 0), 0x55595f)]);
@@ -549,7 +488,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     fragmentShader: 'varying vec2 u; void main(){ vec2 d = smoothstep(vec2(1.), vec2(.6, .8), abs(u)); gl_FragColor = vec4(vec3(1. - .86 * d.x * d.y), 1.); }' }), { ground: -11.6, d1: 160 });
   place(hedges, hedge(), leaves, { d1: 170, dry: true });
   place(hedges, mergeGeometries([paint(box(0.7, 0.05, 2.68, 0, 0.025, 0), 0x3a3936), paint(box(0.62, 0.02, 2.62, 0, 0.385, 0), 0x17110b), paint(new RoundedBoxGeometry(0.72, 0.34, 2.7, 2, 0.02).translate(0, 0.21, 0), 0x605e5a), ...[-0.35, 0.35].map((x) => paint(new RoundedBoxGeometry(0.11, 0.07, 2.82, 2, 0.02).translate(x, 0.41, 0), 0x7d7a74)), ...[-1.355, 1.355].map((z) => paint(new RoundedBoxGeometry(0.8, 0.07, 0.11, 2, 0.02).translate(0, 0.41, z), 0x7d7a74)), ...[-0.68, 0, 0.68].flatMap((z) => [-0.362, 0.362].map((x) => paint(box(0.004, 0.3, 0.012, x, 0.21, z), 0x2a2927)))]), parts, { d1: 170, dry: true });
-  const bikePaint = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.15 });
+  const bikePaint = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.15, side: THREE.DoubleSide });
   bikePaint.onBeforeCompile = (sh) => { // only the white parts carry the fleet colour
     sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
       #ifdef USE_INSTANCING_COLOR

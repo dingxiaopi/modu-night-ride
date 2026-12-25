@@ -231,10 +231,10 @@ sal.loft([dash(0.0, 0.5), dash(0.0, 0.9), dash(-0.02, 1.0), dash(0.02, 1.075), d
 sal.box((1.25, 0.72, 0.4), (-0.28, 0.72, 4.83), srgb(0x3d4148), 0.08, 3); sal.box((0.5, 0.72, 0.5), (0.95, 0.72, 4.72), srgb(0x3d4148), 0.08, 3)
 glow = Part('glow')
 tl = Matrix.Rotation(math.radians(-58), 4, 'X')
-sal.box((0.36, 0.17, 0.03), (D, 1.125, 4.77), srgb(0x0b0c0e), 0.02, 2, Matrix.Rotation(math.radians(-32), 4, 'X') @ Matrix.Rotation(math.pi, 4, 'Y'))
+sal.box((0.36, 0.17, 0.03), (D, 1.125, 4.77), srgb(0x0b0c0e), 0.02, 2, Matrix.Rotation(math.radians(32), 4, 'X'))
 glow.box((0.3, 0.12, 0.004), (D, 1.133, 4.75), (0.05, 0.16, 0.24), 0.002, 1, Matrix.Rotation(math.radians(32), 4, 'X'))
 for x, c in ((-0.1, (0.7, 0.8, 0.9)), (0.1, (0.7, 0.8, 0.9))): glow.tube([(D + x + 0.042 * math.cos(a), 1.136 + 0.036 * math.sin(a), 4.745 + 0.022 * math.sin(a)) for a in (math.radians(q) for q in range(-40, 230, 27))], 0.0025, c, 4)
-sal.box((0.2, 0.14, 0.02), (D - 0.52, 1.2, 4.5), srgb(0x0b0c0e), 0.012, 2, Matrix.Rotation(math.radians(38), 4, 'Y') @ Matrix.Rotation(math.radians(16), 4, 'X')); glow.box((0.175, 0.115, 0.004), (D - 0.512, 1.2, 4.488), (0.06, 0.2, 0.32), 0.002, 1, Matrix.Rotation(math.radians(38), 4, 'Y') @ Matrix.Rotation(math.radians(16), 4, 'X'))
+sal.box((0.2, 0.14, 0.02), (D - 0.52, 1.2, 4.5), srgb(0x0b0c0e), 0.012, 2, Matrix.Rotation(math.radians(-38), 4, 'Y') @ Matrix.Rotation(math.radians(16), 4, 'X')); glow.box((0.175, 0.115, 0.004), (D - 0.512, 1.2, 4.488), (0.06, 0.2, 0.32), 0.002, 1, Matrix.Rotation(math.radians(-38), 4, 'Y') @ Matrix.Rotation(math.radians(16), 4, 'X'))
 # steering wheel: centre, radius and tilt are used for the driver's hands in bus.ts
 C, R_, T = Vector((D, 1.16, 4.36)), 0.225, math.radians(28)
 tilt = Matrix.Translation(C) @ Matrix.Rotation(-T, 4, 'X')
