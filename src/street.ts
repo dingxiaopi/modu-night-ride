@@ -468,7 +468,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   for (const { kind, color, at } of LOT_CARS) {
     const c = parkedCar(kind, color);
     place(at, c.shell, c.skin, { far: c.far, d0: 20, d1: 210 });
-    place(at, c.parts, c.partsMat, { d1: 90 });
+    place(at, c.parts, c.partsMat, { far: c.farParts, d0: 20, d1: 90 });
   }
   place(LOT_CARS.flatMap((c) => c.at), new THREE.PlaneGeometry(2.7, 5.6).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
     vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.); }',

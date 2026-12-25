@@ -5,7 +5,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { buildBus } from './bus';
-import { brakeGlow, buildCar, platesFor, wheelGeometry } from './cars';
+import { brakeGlow, buildCar, SHAPES } from './cars';
+import { buildScooter } from './scooter';
 import { GROUND_LAYER } from './city';
 import { lampLit } from './light';
 
@@ -37,90 +38,47 @@ function ground(g: THREE.Group, mat: THREE.Material, w: number, l: number, z: nu
   g.add(m);
 }
 
-// ---- delivery scooter
 const std = (color: number, roughness: number, metalness = 0) => new THREE.MeshPhysicalMaterial({ color, roughness, metalness, clearcoat: roughness < 0.4 ? 1 : 0, clearcoatRoughness: 0.1 });
-let scooterParts: [THREE.BufferGeometry, THREE.Material][] | null = null;
-/** Paint, and the delivery box's colour if there is one. The first is the player's; the rest ride in the traffic. */
-export const LIVERIES: { paint: number; box: number | null }[] = [
-  { paint: 0xffd000, box: 0xffd000 }, { paint: 0x1f8fe0, box: 0x1784d8 }, { paint: 0xe9ebee, box: null }, { paint: 0xffd000, box: 0xffd000 },
-  { paint: 0x9c1c24, box: null }, { paint: 0x1f8fe0, box: 0x1784d8 }, { paint: 0x2f5a4a, box: null }, { paint: 0x23262c, box: null },
+/** Paint, and the kind of delivery box if there is one. The first is the player's; the rest ride in the traffic. */
+export const LIVERIES: { paint: number; box: 'yellow' | 'blue' | null; helmet: number }[] = [
+  { paint: 0xffc400, box: 'yellow', helmet: 0xffd000 }, { paint: 0x1f8fe0, box: 'blue', helmet: 0x1784d8 }, { paint: 0xe9ebee, box: null, helmet: 0xe9ebee }, { paint: 0xffc400, box: 'yellow', helmet: 0xffd000 },
+  { paint: 0x9c1c24, box: null, helmet: 0xe9ebee }, { paint: 0x1f8fe0, box: 'blue', helmet: 0x1784d8 }, { paint: 0x2f5a4a, box: null, helmet: 0xe9ebee }, { paint: 0x23262c, box: null, helmet: 0xe9ebee },
 ];
-const liveryPaint = new Map<string, THREE.Material>();
-function scooter(livery = 0) {
-  if (!scooterParts) {
-    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    const tube = (pts: THREE.Vector3[], r: number) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, r, 8);
-    const side = (pts: number[][], w: number, bevel: number) => {
-      const s = new THREE.Shape();
-      s.moveTo(pts[0][0], pts[0][1]);
-      s.splineThru(pts.slice(1).map(([z, y]) => new THREE.Vector2(z, y)));
-      s.closePath();
-      return new THREE.ExtrudeGeometry(s, { depth: w - bevel * 2, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4, curveSegments: 24 }).translate(0, 0, -(w / 2 - bevel)).rotateY(-Math.PI / 2);
-    };
-    const body = std(0xffd000, 0.3), black = std(0x101113, 0.55), metal = std(0x8a8f96, 0.35, 0.8);
-    const merge = (gs: THREE.BufferGeometry[]) => mergeGeometries(gs.map((g) => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute('uv'); return n; }));
-    const wheel = (z: number) => wheelGeometry(0.235, 0.1).translate(0, 0.235, z);
-    scooterParts = [
-      [merge([
-        side([[-0.78, 0.62], [-0.45, 0.72], [-0.12, 0.7], [-0.1, 0.4], [-0.3, 0.33], [-0.62, 0.42]], 0.3, 0.05),
-        side([[0.36, 0.36], [0.5, 0.42], [0.55, 0.72], [0.47, 1.0], [0.41, 0.98], [0.44, 0.7]], 0.36, 0.05),
-        new THREE.TorusGeometry(0.275, 0.05, 8, 18, 2).rotateY(Math.PI / 2).rotateX(0.5).scale(1.2, 1, 1).translate(0, 0.235, 0.66),
-      ]), body],
-      [merge([
-        new RoundedBoxGeometry(0.3, 0.07, 0.56, 3, 0.03).translate(0, 0.33, 0.12), new RoundedBoxGeometry(0.29, 0.11, 0.66, 4, 0.05).translate(0, 0.77, -0.38),
-        new RoundedBoxGeometry(0.24, 0.13, 0.09, 3, 0.03).translate(0, 1.04, 0.47), tube([v(-0.36, 1.06, 0.3), v(-0.24, 1.05, 0.36), v(0, 1.02, 0.42), v(0.24, 1.05, 0.36), v(0.36, 1.06, 0.3)], 0.017),
-        ...[-1, 1].map((x) => new THREE.CapsuleGeometry(0.021, 0.1, 4, 10).rotateZ(Math.PI / 2).translate(x * 0.33, 1.06, 0.31)),
-        ...[-1, 1].map((x) => new THREE.SphereGeometry(0.06, 14, 10).scale(1, 0.7, 0.35).translate(x * 0.33, 1.27, 0.38)), ...[-1, 1].map((x) => tube([v(x * 0.27, 1.06, 0.36), v(x * 0.3, 1.18, 0.38), v(x * 0.33, 1.25, 0.39)], 0.006)),
-      ]), black],
-      [merge([tube([v(0, 1.0, 0.44), v(0, 0.6, 0.55), v(0, 0.48, 0.6)], 0.025), ...[-1, 1].map((x) => tube([v(x * 0.075, 0.5, 0.6), v(x * 0.08, 0.235, 0.67)], 0.02)),
-        ...[-1, 1].map((x) => tube([v(x * 0.1, 0.55, -0.5), v(x * 0.1, 0.235, -0.6)], 0.022)), tube([v(-0.2, 0.86, -0.55), v(-0.2, 0.86, -0.98), v(0.2, 0.86, -0.98), v(0.2, 0.86, -0.55)], 0.011)]), metal],
-      [new RoundedBoxGeometry(0.54, 0.48, 0.5, 3, 0.03).translate(0, 1.12, -0.76), std(0xffd000, 0.75)],
-      [mergeGeometries([wheel(0.67), wheel(-0.6)]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide })],
-      [new THREE.SphereGeometry(0.055, 14, 10).scale(1.3, 0.8, 0.5).translate(0, 0.92, 0.565), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 3.6) })],
-      [new RoundedBoxGeometry(0.2, 0.05, 0.03, 2, 0.01).translate(0, 0.64, -0.83), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.08, 0.04) })],
-      [new THREE.BoxGeometry(0.56, 0.045, 0.52).translate(0, 1.0, -0.76), new THREE.MeshStandardMaterial({ color: 0xcccccc, emissive: 0x777777, roughness: 0.3 })],
-      [new RoundedBoxGeometry(0.56, 0.05, 0.52, 2, 0.02).translate(0, 1.37, -0.76), black],
-    ];
-  }
-  const g = new THREE.Group();
-  const { paint, box } = LIVERIES[livery % LIVERIES.length], dye = (color: number, rough: number) => {
-    const key = `${color}/${rough}`;
-    if (!liveryPaint.has(key)) liveryPaint.set(key, std(color, rough));
-    return liveryPaint.get(key)!;
+const sirenLens = new RoundedBoxGeometry(0.49, 0.125, 0.25, 4, 0.045);
+/** Coloured lens with moulded ribs and three bright modules behind it. */
+function sirenMaterial(color: number) {
+  const m = new THREE.MeshBasicMaterial({ color });
+  m.customProgramCacheKey = () => 'siren';
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; varying float vRim;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position; vRim = 1. - abs(normalize(normalMatrix * normal).z);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; varying float vRim;').replace('#include <color_fragment>', `#include <color_fragment>
+      float cell = abs(fract(vP.x * 6.1 + .5) - .5) * 2., core = smoothstep(.75, .1, cell) * smoothstep(.055, .01, abs(vP.y));
+      diffuseColor.rgb = diffuseColor.rgb * (.3 + 1.5 * core + .25 * step(.8, abs(fract(vP.x * 42.) - .5) * 2.)) + vec3(.05, .055, .07) * vRim;`);
   };
-  scooterParts.forEach(([geo, mat], i) => {
-    if (box === null && (i === 3 || i > 6)) return; // no box, no band, no lid
-    const own = livery === 0 ? mat : i === 0 ? dye(paint, 0.3) : i === 3 ? dye(box!, 0.75) : mat;
-    g.add(new THREE.Mesh(geo, own));
-  });
-  return g;
+  return m;
 }
 
 export function makeCar(kind: CarKind, livery = 0) {
   const group = new THREE.Group(), L = SPECS[kind].len;
   group.rotation.order = 'YXZ';
   let siren: THREE.Mesh[] = [], wheels: THREE.Object3D[] = [], brake: THREE.Object3D | null = null;
-  if (kind === 'ebike') group.add(scooter(livery));
+  if (kind === 'ebike') { const { paint, box } = LIVERIES[livery % LIVERIES.length], b = buildScooter(paint, box); group.add(b.group); wheels = b.wheels; }
   else if (kind === 'bus') { const b = buildBus(); group.add(b.group); wheels = b.wheels; brake = b.brake; }
   else {
     const PAINTS_ = kind === 'm3' || kind === 'my' ? TESLA : PAINTS;
     const car = buildCar(kind, kind === 'taxi' ? 0x0f9a94 : kind === 'police' ? 0xf0f0f0 : PAINTS_[Math.floor(Math.random() * PAINTS_.length)]);
     group.add(car.group);
     wheels = car.wheels;
-    group.add(platesFor(kind), (brake = brakeGlow(kind)));
+    group.add((brake = brakeGlow(kind)));
   }
   ground(group, shadowMat, kind === 'ebike' ? 0.75 : kind === 'bus' ? 3.2 : 2.5, L + 0.7, 0, -11);
-  if (kind === 'police') {
-    const base = new THREE.Mesh(new RoundedBoxGeometry(1.16, 0.05, 0.28, 2, 0.02), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-    base.position.set(0, 1.49, -0.3);
-    group.add(base);
-    siren = [0xff1020, 0x1040ff].map((c, i) => {
-      const m = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.12, 0.25, 3, 0.04), new THREE.MeshBasicMaterial({ color: c }));
-      m.position.set(i ? 0.3 : -0.3, 1.56, -0.3);
-      group.add(m);
-      return m;
-    });
-  }
+  if (kind === 'police') siren = [0xff1020, 0x1040ff].map((c, i) => { // lenses of the light bar; its chassis belongs to the car body
+    const m = new THREE.Mesh(sirenLens, sirenMaterial(c));
+    m.position.set(i ? 0.335 : -0.335, SHAPES.police.roof + 0.108, -0.3);
+    group.add(m);
+    return m;
+  });
   return { group, siren, wheels, brake };
 }
 

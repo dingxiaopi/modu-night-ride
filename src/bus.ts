@@ -97,7 +97,7 @@ export function buildBus() {
   if (!kit) {
     const h = HEAD - SILL, y = (HEAD + SILL) / 2, hot = (g: THREE.BufferGeometry, r: number, gr: number, b: number) => { const o = paint(g, 0xffffff), a = o.attributes.color; for (let i = 0; i < a.count; i++) a.setXYZ(i, r, gr, b); return o; };
     kit = {
-      shells: LIVERY.map(shell), saloon: saloon(), wheel: wheelGeometry(R, 0.28), sign: signs(),
+      shells: LIVERY.map(shell), saloon: saloon(), wheel: wheelGeometry(R, 0.28, 'steel'), sign: signs(),
       glass: mergeGeometries([
         ...[-1, 1].map((s) => new THREE.PlaneGeometry(BUS.len - 0.3, h).rotateY((s * Math.PI) / 2).translate(s * (W - 0.012), y, 0)),
         ...DOORS.map(([a, b]) => new THREE.PlaneGeometry(b - a, SILL - 0.4).rotateY(-Math.PI / 2).translate(-W + 0.012, (SILL + 0.4) / 2, (a + b) / 2)),

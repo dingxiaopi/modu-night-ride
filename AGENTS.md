@@ -29,7 +29,8 @@ npm run map                         # 重新生成 public/map.json
 | `src/river.ts` | 船和尾迹，`buildRiver()` 返回每帧更新函数 |
 | `src/street.ts` | 街道设施、信号灯、近远细节切换、可撞飞物件 |
 | `src/cars.ts` | 车身形状 `SHAPES`、车漆着色器、车轮 |
-| `src/models.ts` | 车辆参数 `SPECS`、人物加载和动作、电瓶车 |
+| `src/models.ts` | 车辆参数 `SPECS`、骑手配色 `LIVERIES`、人物加载和动作 |
+| `src/scooter.ts` | 外卖电瓶车 |
 | `src/sound.ts` | 全部合成音效，`createSound()` 返回每帧更新函数和各种提示音 |
 | `src/waibaidu.ts` | 外白渡桥 |
 | `src/orders.ts` | 订单种类、计费、口碑、配件、顾客评价 |
@@ -58,6 +59,9 @@ npm run map                         # 重新生成 public/map.json
 - `city.ts` 的 `fuse()` 会合并静态小网格。会动、会隐藏的网格要起名字，否则可能被并掉；实例化网格已排除。
 - 玩家在隧道里时 `me()` 是隧道坐标，凡是要在城市地图上定位的地方用 `onMap()`。
 - 长度超过轿车的车辆：间距用 `long()`，碰撞圆用 `hubs()`。
+
+- 远处隐藏或简化模型时按镜头距离 `camDist()` 判断，不要用玩家距离 `distMe()`：拍照模式的镜头会飞离玩家。
+- 结伴的行人由 `leads` 的一方带路，另一方跟随；挪动或打散时用 `placePed()`、`join()`，不要只改其中一人。
 
 ## 踩过的坑
 - 倒影相机必须关闭 `GROUND_LAYER`：地面材质会采样倒影贴图，否则形成反馈循环（WebGL 错误 1282）。
