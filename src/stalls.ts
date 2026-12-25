@@ -36,7 +36,7 @@ function frame([a, b]: number[]) {
   g.push(can(0.33, 0.2, 0.12, -0.7, 0.97, 0.3, 0x24262a, 20), can(0.3, 0.3, 0.02, -0.7, 1.015, 0.3, 0xb4672a, 20)); // wok
   for (let i = 0; i < 9; i++) g.push(paint(new THREE.SphereGeometry(0.05, 7, 5).scale(1.2, 0.6, 1).translate(-0.7 + Math.cos(i * 2.4) * 0.028 * i, 1.03, 0.3 + Math.sin(i * 2.4) * 0.028 * i), [0xc97a30, 0x5f8a30, 0xd9a050][i % 3]));
   g.push(box(0.8, 0.07, 0.42, 0.25, 0.94, 0.3, dark)); // grill, skewers across it
-  for (let i = 0; i < 11; i++) g.push(box(0.012, 0.012, 0.56, -0.1 + i * 0.07, 0.99, 0.32, 0xc9a56a), box(0.036, 0.034, 0.3, -0.1 + i * 0.07, 0.995, 0.28, i % 3 ? 0x8a4522 : 0xa85f2c));
+  for (let i = 0; i < 11; i++) g.push(box(0.012, 0.012, 0.56, -0.1 + i * 0.07, 0.99, 0.32, 0xc9a56a), paint(new THREE.CapsuleGeometry(0.019, 0.25, 3, 8).rotateX(Math.PI / 2).translate(-0.1 + i * 0.07, 0.998, 0.28), i % 3 ? 0x8a4522 : 0xa85f2c));
   for (let i = 0; i < 3; i++) g.push(can(0.1, 0.1, 0.1 + i * 0.05, 0.86, 0.95 + i * 0.025, 0.1 + i * 0.2, 0xe8e4da));
   for (const [x, z, c] of [[-1.05, 0.55, 0xb02018], [-0.97, 0.57, 0xd8a020], [1.08, 0.58, 0x3a1a10]]) g.push(can(0.03, 0.035, 0.17, x, 0.98, z, c, 8));
   // folding tables and plastic stools beside it
@@ -65,6 +65,30 @@ function boards() {
   return new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(0.8, 0.77, 0.7) });
 }
 
+/** Printed vinyl on the front of the cart: the dish, a price list, pictures of the food and a payment code. */
+function fronts() {
+  const W = 1024, H = 232, c = document.createElement('canvas'), g = c.getContext('2d')!, font = '"PingFang SC", "Microsoft YaHei", sans-serif'; c.width = W; c.height = H * MENU.length;
+  const rnd = (k: number) => { const v = Math.sin(k * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+  MENU.forEach(([name, back, ink], i) => {
+    g.save(); g.translate(0, i * H); g.beginPath(); g.rect(0, 0, W, H); g.clip();
+    g.fillStyle = back; g.fillRect(0, 0, W, H);
+    g.globalAlpha = 0.09; g.fillStyle = ink; for (let k = 0; k < 24; k++) { const a = (k / 24) * 6.283; g.beginPath(); g.moveTo(265, 116); g.arc(265, 116, 900, a, a + 0.13); g.fill(); } g.globalAlpha = 1; // sun rays
+    g.strokeStyle = ink; g.lineWidth = 4; g.strokeRect(10, 10, W - 20, H - 20);
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 78px ${font}`; g.fillText(name, 195, 92, 330); g.font = `600 27px ${font}`; g.fillText('现点现做 · 祖传配方', 195, 165, 330);
+    for (let d = 0; d < 2; d++) { // two plates of food
+      const x = 450 + d * 158, y = 116, hue = 18 + rnd(i * 7 + d) * 28;
+      g.fillStyle = '#0004'; g.beginPath(); g.ellipse(x + 4, y + 8, 74, 74, 0, 0, 7); g.fill(); g.fillStyle = '#efe9dc'; g.beginPath(); g.arc(x, y, 72, 0, 7); g.fill(); g.fillStyle = '#cfc7b6'; g.beginPath(); g.arc(x, y, 56, 0, 7); g.fill(); g.fillStyle = `hsl(${hue} 62% 24%)`; g.beginPath(); g.arc(x, y, 53, 0, 7); g.fill();
+      for (let k = 0; k < 46; k++) { const a = rnd(k + i * 50 + d * 400) * 6.283, q = Math.sqrt(rnd(k + 900 + i)) * 44; g.save(); g.translate(x + Math.cos(a) * q, y + Math.sin(a) * q); g.rotate(a * 3); g.fillStyle = k % 6 === 0 ? '#5f9a35' : k % 9 === 0 ? '#c22a1a' : `hsl(${hue + rnd(k) * 14} ${58 + rnd(k + 3) * 20}% ${34 + rnd(k + 5) * 26}%)`; g.beginPath(); g.ellipse(0, 0, k % 6 ? 11 : 6, k % 6 ? 6.5 : 3, 0, 0, 7); g.fill(); g.fillStyle = '#fff3'; g.beginPath(); g.ellipse(-2, -2, 4, 1.6, 0, 0, 7); g.fill(); g.restore(); }
+    }
+    g.fillStyle = ink; g.font = `700 28px ${font}`; ['小份', '大份', '加料'].forEach((t, k) => { const y = 62 + k * 54; g.textAlign = 'left'; g.fillText(t, 706, y); g.textAlign = 'right'; g.fillText(`¥${[10, 16, 5][k] + ((i * 3 + k) % 4)}`, 846, y); g.fillRect(706, y + 21, 140, 2); });
+    g.fillStyle = '#f4f4f0'; g.fillRect(872, 40, 126, 152); g.fillStyle = '#15171a'; // payment code
+    for (let u = 0; u < 21; u++) for (let v = 0; v < 21; v++) { const cu = Math.min(u, 20 - u), cv = Math.min(v, 20 - v), eye = cu < 7 && cv < 7 && !(u > 13 && v > 13), m = Math.max(Math.abs(cu - 3), Math.abs(cv - 3)); if (eye ? m === 3 || m < 2 : rnd(u * 31 + v * 7 + i) > 0.5) g.fillRect(882 + u * 5, 48 + v * 5, 5.4, 5.4); }
+    g.textAlign = 'center'; g.font = `700 20px ${font}`; g.fillText('扫码付款', 935, 174); g.restore();
+  });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.45, emissive: 0xffc890, emissiveMap: t, emissiveIntensity: 0.14 });
+}
+
 /** People eating at the folding tables. */
 const DINERS: Seat[] = ([[2.35, 0.7, Math.PI, 0], [2.35, -0.5, 0, 1], [3.75, 0.85, Math.PI, 2], [3.75, -0.35, 0, 3]] as const).map(([x, z, h, k]) => ({ x, y: 0, z, h, pose: { clip: 'm_sit', at: k * 0.7, R: [-0.08, k % 2 ? 0.78 : 1.0, 0.36], L: [0.12, 0.72, 0.34] } }));
 export function buildStalls(at: Stall[], place: Place) {
@@ -83,10 +107,13 @@ export function buildStalls(at: Stall[], place: Place) {
       '{ vec3 q = vL - vec3(0., 1.95, .3); q.x = max(abs(q.x) - .8, 0.); totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .72, .42) * (vL.y > 2.05 ? .22 : .42) / (.7 + dot(q, q)); }');
   };
   CLOTH.forEach((c, i) => place(at.filter((_, k) => k % CLOTH.length === i), frame(c), wares, { d1: 170 }));
-  const sign = boards();
+  const sign = boards(), vinyl = fronts();
   MENU.forEach((_, i) => {
     const g = new THREE.PlaneGeometry(2.1, 0.4).rotateX(0.06).translate(0, 2.52, 1.2), uv = g.attributes.uv;
     for (let k = 0; k < 4; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / MENU.length);
+    const f = new THREE.PlaneGeometry(2.2, 0.5).translate(0, 0.5, 0.681), fu = f.attributes.uv;
+    for (let k = 0; k < 4; k++) fu.setY(k, 1 - (i + 1 - fu.getY(k)) / MENU.length);
+    place(at.filter((_, k) => (k * 3) % MENU.length === i), f, vinyl, { d1: 120 });
     place(at.filter((_, k) => (k * 3) % MENU.length === i), mergeGeometries([g, g.clone().rotateY(Math.PI).translate(0, 0, 2.39)]), sign, { d1: 260 });
   });
   const bulbs = [-0.9, -0.3, 0.3, 0.9].map((x) => new THREE.SphereGeometry(0.045, 10, 8).translate(x, 2.02, 0.45));

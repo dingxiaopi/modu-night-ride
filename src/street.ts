@@ -97,9 +97,22 @@ function crown(cards: number, size: number) {
   }
   return mergeGeometries(out);
 }
-const trunk = () => mergeGeometries([
-  rod(V(0, 0, 0), V(0.05, 1.8, 0.03), 0.25, 10, 0.19), rod(V(0.05, 1.8, 0.03), V(0, 3.5, 0), 0.19, 10, 0.17),
-  ...LIMBS.flatMap((l) => { const m = V(l.x * 0.45, 4.9, l.z * 0.45); return [rod(V(0, 3.4, 0), m, 0.12, 6, 0.08), rod(m, l, 0.08, 5, 0.03)]; }),
+/** One unbroken limb through `pts`, `r[i]` thick at each of them. */
+const limb = (pts: THREE.Vector3[], r: number[], seg: number, n: number) => {
+  const c = new THREE.CatmullRomCurve3(pts), g = new THREE.TubeGeometry(c, n, 1, seg), p = g.attributes.position, uv = g.attributes.uv, at = V(0, 0, 0), len = c.getLength();
+  for (let i = 0; i <= n; i++) {
+    c.getPointAt(i / n, at); const t = c.getUtoTmapping(i / n, 0) * (r.length - 1), k = Math.min(r.length - 2, Math.floor(t)), w = r[k] + (r[k + 1] - r[k]) * (t - k);
+    for (let j = 0; j <= seg; j++) { const q = i * (seg + 1) + j; p.setXYZ(q, at.x + (p.getX(q) - at.x) * w, at.y + (p.getY(q) - at.y) * w, at.z + (p.getZ(q) - at.z) * w); uv.setXY(q, j / seg, (i / n) * len * 0.55); }
+  }
+  return g;
+};
+const trunk = (fine = true) => mergeGeometries([
+  limb([V(0, -0.1, 0), V(0.01, 0.35, 0), V(0.05, 1.8, 0.03), V(0.02, 3.1, 0.01), V(0, 3.75, 0)], [0.34, 0.245, 0.195, 0.18, 0.13], fine ? 14 : 6, fine ? 14 : 5),
+  ...LIMBS.flatMap((l, i) => {
+    const m = V(l.x * 0.45, 4.9, l.z * 0.45), e = V(l.x * 0.78 - l.z * 0.12, l.y - 0.75, l.z * 0.78 + l.x * 0.12), s = i % 2 ? 1 : -1;
+    const main = limb([V(l.x * 0.02, 3.05, l.z * 0.02), V(l.x * 0.16, 3.85, l.z * 0.16), m, l], [0.13, 0.115, 0.082, 0.03], fine ? 8 : 4, fine ? 9 : 4);
+    return !fine ? [main] : [main, limb([m, V((m.x + e.x) / 2 + 0.12 * s, 5.4, (m.z + e.z) / 2), V(e.x + 0.5 * s, l.y - 0.2, e.z - 0.35 * s)], [0.055, 0.042, 0.018], 5, 4)];
+  }),
 ]);
 
 // ---- props
@@ -454,7 +467,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
         vec3 k = mix(vec3(.2, .19, .15), vec3(.44, .42, .32), smoothstep(.5, .56, a)); k = mix(k, vec3(.27, .29, .2), smoothstep(.58, .63, b));
         diffuseColor.rgb = k * (.6 + 2.6 * g); }`);
   };
-  place(trees, trunk(), bark, { d1: 420 });
+  place(trees, trunk(), bark, { far: trunk(false), d0: 45, d1: 420 });
   place(trees, crown(460, 0.82), leaves, { far: crown(130, 1.35), d0: 45 });
   place(trees, new THREE.CircleGeometry(0.75, 4, Math.PI / 4).rotateX(-Math.PI / 2), pitMaterial(), { ground: -12.5, d1: 160 });
   place(planters, planter(), parts, { d1: 200, dry: true });
