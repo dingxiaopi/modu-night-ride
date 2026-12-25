@@ -61,8 +61,16 @@ export function firstTextures() {
 export async function panorama() {
   const image = await createImageBitmap(new Blob([await grab('tex/shanghai_bund.webp', 80000)], { type: 'image/webp' }), { colorSpaceConversion: 'none' });
   const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true })!; c.width = image.width; c.height = image.height; g.drawImage(image, 0, 0);
-  const p = g.getImageData(0, 0, c.width, c.height).data, d = new Uint16Array(p.length), table = Array.from({ length: 256 }, (_, i) => THREE.DataUtils.toHalfFloat(3 * (i / 255) ** 2)), one = THREE.DataUtils.toHalfFloat(1);
-  for (let i = 0; i < p.length; i++) d[i] = i % 4 === 3 ? one : table[p[i]];
+  const W = c.width, H = c.height, p = g.getImageData(0, 0, W, H).data, d = new Uint16Array(p.length), half = THREE.DataUtils.toHalfFloat, one = half(1), v = [0, 0, 0];
+  /** Adds one pixel. The floodlit fronts burnt out to lemon yellow in the photograph: back to the amber of the Bund. */
+  const add = (x: number, y: number, k: number) => {
+    const i = (y * W + (x % W)) * 4, r = 3 * (p[i] / 255) ** 2, q = 3 * (p[i + 1] / 255) ** 2, b = 3 * (p[i + 2] / 255) ** 2, l = r * 0.5 + q * 0.5, warm = THREE.MathUtils.clamp((Math.min(r, q) - b * 1.6) / (l + 0.02), 0, 1) * 0.9;
+    v[0] += k * (r + (l * 0.86 - r) * warm); v[1] += k * (q + (l * 0.55 - q) * warm); v[2] += k * (b + (l * 0.27 - b) * warm);
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { // the city stands on every side: what is behind is repeated in front, dimmer
+    v.fill(0); add(x, y, 1); if (y < H * 0.56) { add(x + W / 2, y, 0.4); add(x + Math.round(W * 0.27), y, 0.3); }
+    const i = (y * W + x) * 4; d[i] = half(v[0]); d[i + 1] = half(v[1]); d[i + 2] = half(v[2]); d[i + 3] = one;
+  }
   const t = new THREE.DataTexture(d, c.width, c.height, THREE.RGBAFormat, THREE.HalfFloatType, THREE.EquirectangularReflectionMapping);
   t.minFilter = t.magFilter = THREE.LinearFilter; t.colorSpace = THREE.LinearSRGBColorSpace; t.flipY = true; t.needsUpdate = true;
   return t;

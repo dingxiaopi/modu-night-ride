@@ -288,7 +288,7 @@ function paintMaterial(kind: BodyKind, color: number, parked = false) {
   const key = kind + color + parked, hit = paints.get(key);
   if (hit) return hit;
   const s = SHAPES[kind], L = s.len / 2, tesla = isTesla(kind), ev = isElectric(kind), { b: bp, c: cp } = pillars(s), m0 = mirrorAt(s), hy = handleY(s);
-  const m = new THREE.MeshPhysicalMaterial({ color, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.04, envMap: env, envMapIntensity: 0.55 });
+  const m = new THREE.MeshPhysicalMaterial({ color, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.04, envMap: env, envMapIntensity: 0.6 });
   const sub = (src: string, at: string, to: string) => { if (!src.includes(at)) console.error('car shader: missing ' + at); return src.replace(at, () => to); };
   m.customProgramCacheKey = () => 'car-' + kind + parked;
   m.onBeforeCompile = (sh) => {
@@ -325,12 +325,12 @@ function paintMaterial(kind: BodyKind, color: number, parked = false) {
       }
       float ball(vec3 o, vec3 d, vec3 c, vec3 r){ o = (o - c) / r; d /= r; float b = dot(o, d), q = dot(d, d), h = b * b - q * (dot(o, o) - 1.); return h < 0. ? 99. : (-b - sqrt(h)) / q; }
       // what is seen through the glass: seats, driver, wheel, dashboard and the windows on the far side
-      vec3 cabinView(vec3 o, vec3 d){
+      vec3 cabinView(vec3 o, vec3 d, vec3 street){
         float t = 9.; vec3 c = vec3(.004);
         float side = (${f(s.w / 2 - 0.16)} * sign(d.x) - o.x) / (abs(d.x) < 1e-3 ? 1e-3 : d.x), ends = ((d.z > 0. ? COWL - .2 : TAIL - .25) - o.z) / (abs(d.z) < 1e-3 ? 1e-3 : d.z);
         t = min(side > 0. ? side : 9., ends > 0. ? ends : 9.);
         vec3 h = o + d * t; float open = side < ends ? smoothstep(.012, -.012, max(windows(h.zy, BELT + .02, ROOF - .1), .04 - abs(h.z - BP))) : smoothstep(BELT + .02, BELT + .06, h.y);
-        c = mix(vec3(.007, .007, .008), vec3(.052, .05, .06), open * smoothstep(ROOF, ROOF - .12, h.y));
+        c = mix(vec3(.007, .007, .008), street, open * smoothstep(ROOF, ROOF - .12, h.y));
         for (int i = 0; i < 2; i++) { // seat rows, from the side and from the ends
           float z0 = i == 0 ? BP + .02 : CP + .1;
           for (int k = -1; k < 2; k += 2) {
@@ -387,7 +387,7 @@ function paintMaterial(kind: BodyKind, color: number, parked = false) {
             ${ev ? 's1 = min(s1, abs(hd + .006)); Hs += .002 * smoothstep(0., -.01, hd);' : 'Hs -= .014 * smoothstep(.004, -.03, hd) * step(hd, .01); black = max(black, .35 * aa(hd + .008));'}
           }
           // bonnet and boot lid
-          if (z > COWL + .03 && n.y > .3 && y > HOOD - .05) { s1 = min(s1, abs(sd - ${f(s.w / 2 * 0.86)} + max(0., z - COWL) * .07)); float dome = sd - ${f(s.w / 2 * 0.62)} + (z - COWL) * ${f(kind === 'taxi' ? 0.03 : 0.2)}; tilt.x += sign(vP.x) * ${f(kind === 'ev' ? 0.08 : 0.2)} * smoothstep(.04, .0, abs(dome)) * smoothstep(L - .3, L - .65, z); }
+          if (z > COWL + .03 && n.y > .3 && y > HOOD - .05) { s1 = min(s1, abs(sd - ${f(s.w / 2 * 0.86)} + max(0., z - COWL) * .07)); float dome = sd - ${f(s.w / 2 * 0.62)} + (z - COWL) * ${f(kind === 'taxi' ? 0.03 : 0.2)}; tilt.x += sign(vP.x) * ${f(kind === 'ev' || kind === 'm3' || kind === 'my' ? 0.06 : 0.16)} * smoothstep(.04, .0, abs(dome)) * smoothstep(L - .3, L - .65, z); }
           if (z > ZF && y > HOOD - .16) s1 = min(s1, abs(y - ${f(s.hood - (ev && kind !== 'ev' ? 0.03 : 0.045))}) + step(${f(s.w / 2 * 0.84)}, sd));
           if (z < DECK + .05 && z > -L + .05 && n.y > .4) s1 = min(s1, abs(sd - ${f(s.w / 2 * 0.8)}));
           // sill, body cladding, arch liners
@@ -429,7 +429,11 @@ function paintMaterial(kind: BodyKind, color: number, parked = false) {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.006), black); chromeM *= 1. - ln;
           if (black > .5 && chromeM < .5) trimM = max(trimM, black);
           diffuseColor.rgb *= mix(.4, 1., smoothstep(.16, .5, y)); // road grime and underbody occlusion
-          if (glassM > 0.) { vec3 c = cabinView(vP, rd); lampGlow = mix(lampGlow, c, glassM); }
+          if (glassM > 0.) { vec3 street = vec3(.03, .029, .034);
+            #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+            street = .012 + textureCubeUV(envMap, normalize((vec4(-vViewPosition, 0.) * viewMatrix).xyz + vec3(0., .1, 0.)), .16).rgb * .34; street *= .75 / (1. + street);
+            #endif
+            vec3 c = cabinView(vP, rd, street); lampGlow = mix(lampGlow, c, glassM); }
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.014, .015, .017), trimM); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.006), glossM);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5, .52, .55), chromeM); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.), glassM); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5, .16, .01), amberM);
@@ -541,13 +545,13 @@ export function partsMaterial() {
 
 export type WheelStyle = 'twin' | 'cover' | 'five' | 'multi' | 'petal' | 'turbine' | 'steel' | 'scooter';
 const STYLES: Record<WheelStyle, { n: number; w0: number; w1: number; twist: number; split: number; dish: number; face: number; dark: number; rim: number }> = {
-  twin: { n: 5, w0: 0.085, w1: 0.065, twist: 0, split: 0.19, dish: 0.18, face: 0xb4b9c0, dark: 0x24262a, rim: 0xa4a9b0 },
-  cover: { n: 8, w0: 0.1, w1: 0.2, twist: 0.1, split: 0, dish: 0.05, face: 0xa3a8ae, dark: 0x3a3d42, rim: 0x8d9299 },
-  five: { n: 5, w0: 0.13, w1: 0.2, twist: 0, split: 0, dish: 0.22, face: 0xb9bdc3, dark: 0x15161a, rim: 0x5a5e65 },
-  multi: { n: 14, w0: 0.045, w1: 0.05, twist: 0.06, split: 0, dish: 0.1, face: 0xc0c4ca, dark: 0x2a2c30, rim: 0xb4b9c0 },
-  petal: { n: 6, w0: 0.1, w1: 0.27, twist: 0.2, split: 0, dish: 0.08, face: 0x9ea4ac, dark: 0x111216, rim: 0x5a5e65 },
-  turbine: { n: 10, w0: 0.055, w1: 0.13, twist: 0.42, split: 0, dish: 0.1, face: 0x858b93, dark: 0x101114, rim: 0x9ea4ac },
-  steel: { n: 10, w0: 0.075, w1: 0.09, twist: 0, split: 0, dish: 0.2, face: 0x8b9098, dark: 0x1a1b1e, rim: 0x8d9299 },
+  twin: { n: 5, w0: 0.085, w1: 0.065, twist: 0, split: 0.19, dish: 0.18, face: 0x858a91, dark: 0x1a1c1f, rim: 0x7c8188 },
+  cover: { n: 8, w0: 0.1, w1: 0.2, twist: 0.1, split: 0, dish: 0.05, face: 0x81868d, dark: 0x24272b, rim: 0x6e737a },
+  five: { n: 5, w0: 0.13, w1: 0.2, twist: 0, split: 0, dish: 0.22, face: 0x8a8f96, dark: 0x101114, rim: 0x4a4e54 },
+  multi: { n: 14, w0: 0.045, w1: 0.05, twist: 0.06, split: 0, dish: 0.1, face: 0x8d9299, dark: 0x1d1f23, rim: 0x858a91 },
+  petal: { n: 6, w0: 0.1, w1: 0.27, twist: 0.2, split: 0, dish: 0.08, face: 0x7d8289, dark: 0x0d0e11, rim: 0x5a5e65 },
+  turbine: { n: 10, w0: 0.055, w1: 0.13, twist: 0.42, split: 0, dish: 0.1, face: 0x6a6f77, dark: 0x0c0d10, rim: 0x74797f },
+  steel: { n: 10, w0: 0.075, w1: 0.09, twist: 0, split: 0, dish: 0.2, face: 0x757a81, dark: 0x141518, rim: 0x74797f },
   scooter: { n: 5, w0: 0.1, w1: 0.09, twist: 0.35, split: 0, dish: 0, face: 0x34373c, dark: 0x1a1b1e, rim: 0x3a3d42 },
 };
 /** Swept spoke with bevelled flanks: three smooth strips along a curve from hub to rim. */
@@ -700,7 +704,7 @@ export function brakeGlow(kind: BodyKind) {
   const s = SHAPES[kind], L = s.len / 2, key = 'brake' + kind;
   let g = brakeGeo.get(key);
   if (!g) {
-    g = mergeGeometries([...[-1, 1].map((x) => new THREE.PlaneGeometry(0.46, 0.28).rotateY(Math.PI - x * 0.45).translate(x * s.w * 0.34, s.boot - 0.17, -L - 0.03)),
+    g = mergeGeometries([...[-1, 1].map((x) => new THREE.PlaneGeometry(0.5, 0.26).rotateY(Math.PI - x * 0.42).translate(x * s.w * 0.4, s.boot - (kind === 'taxi' ? 0.19 : 0.15), -L + 0.02)),
       new THREE.PlaneGeometry(0.5, 0.07).rotateY(Math.PI).translate(0, s.roof - 0.1, s.tail - 0.2)]);
     brakeGeo.set(key, g);
   }
