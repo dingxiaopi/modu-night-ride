@@ -294,7 +294,7 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   if (st < 2.5 && vF.y < (pl ? 5.4 : 4.3)) {
     float bay = pl ? 8. : 6., sx = vF.x / bay, si = floor(sx), k = h21(vec2(si, seed * 11.)); vec2 m = vec2(fract(sx) * bay, vF.y), fw = fwidth(vF) * .7;
     if (pl && H > 5.6) {
-      k = .5 + .5 * k; bool lobby = k < .74; wall = mix(vec3(.16, .15, .14), vec3(.07, .075, .085), step(.5, fract(seed * 47.))) * (.7 + .3 * plaster); wall *= 1. - .5 * max(bar(m.y, 4.15, .02, fw.y), bar(m.x, 0., .03, fw.x)); glassy = 0.; glow = vec3(0.);
+      k = .5 + .5 * k; bool lobby = k < .62; wall = mix(vec3(.16, .15, .14), vec3(.07, .075, .085), step(.5, fract(seed * 47.))) * (.7 + .3 * plaster); wall *= 1. - .5 * max(bar(m.y, 4.15, .02, fw.y), bar(m.x, 0., .03, fw.x)); glassy = 0.; glow = vec3(0.);
       float open = box(m, vec2(.18, .12), vec2(7.82, lobby ? 4.9 : 4.05), fw); vec2 m2 = m + vt.xy / vt.z * .12;
       vec3 tone = lobby ? vec3(1., .78, .52) : mix(vec3(1., .86, .68), vec3(.88, .95, 1.), step(.6, h21(vec2(si, 3.))));
       vec3 sz = vec3(8., 5., 7.), v3 = vt + vec3(1e-4), t3 = (vec3(v3.x > 0. ? sz.x : 0., v3.y > 0. ? sz.y : 0., sz.z) - vec3(m2, 0.)) / v3; float t = min(t3.x, min(t3.y, t3.z)); vec3 p = vec3(m2, 0.) + v3 * t, c;

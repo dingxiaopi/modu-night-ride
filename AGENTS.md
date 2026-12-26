@@ -16,7 +16,7 @@ npm run map                         # 重新生成 public/map.json
 ```
 线上地址是 `https://modu.aibibi.app`，用 `npm run deploy` 发布，配置在 `wrangler.jsonc`。`aibibi.app` 主域名是另一个网站，不要改动。发布前先征得所有者同意。
 
-车辆和外滩石构件用 Blender 建模：改 `scripts/vehicles/build-*.py` 或 `scripts/bund/build-bund.py`，再运行 `scripts/pack-vehicles.sh [bus|scooter|bike|bund]`，成品在 `public/vehicles`、`public/city`。
+车辆和外滩石构件用 Blender 建模：改 `scripts/vehicles/build-*.py` 或 `scripts/bund/build-bund.py`，再运行 `scripts/pack-vehicles.sh [bus|trolley|scooter|bike|bund|liner]`，成品在 `public/vehicles`、`public/city`。
 
 重新转换人物需要 Blender：`Blender -b -P scripts/build-people.py -- <Rocketbox 素材目录> data/people`，再运行 `scripts/pack-people.sh` 压缩到 `public/people`。
 
@@ -39,6 +39,8 @@ npm run map                         # 重新生成 public/map.json
 | `src/vehicles.ts` | 读取 Blender 模型，`vehiclePart('文件/部件')` 取几何体 |
 | `src/stonework.ts` | 外滩老楼的立体窗套、阳台、檐口托架；海关钟楼、浦发穹顶、门廊石柱 |
 | `src/kerb.ts` | 路沿石 |
+| `src/trolley.ts` | 无轨电车的环线、架空线、线杆、车顶辫子 |
+| `src/liner.ts` | 国际邮轮的舱房灯光和船名（模型见 `scripts/ships/build-liner.py`） |
 | `src/phone.ts` | 路人手里的手机和三种屏幕画面 |
 | `src/models.ts` | 车辆参数 `SPECS`、骑手配色 `LIVERIES`、人物加载和动作 |
 | `src/scooter.ts` | 外卖电瓶车：装配模型、保温箱和印刷图案 |
@@ -71,6 +73,8 @@ npm run map                         # 重新生成 public/map.json
 
 - `city.ts` 的 `fuse()` 会合并静态小网格。会动、会隐藏的网格要起名字，否则可能被并掉；实例化网格已排除。
 - 玩家在隧道里时 `me()` 是隧道坐标，凡是要在城市地图上定位的地方用 `onMap()`。
+- 无轨电车（`trolley`）只在 `circuit` 环线上跑，`car.leg` 记录走到第几段；它借用公交车的车厢和车轮，判断大车用 `main.ts` 的 `big()`，不要只写 `'bus'`。
+- 大邮轮占航道正中，其他船的 `off` 至少留 55 米；轮渡在 `river.ts` 里会等它过去再开。
 - 公交车的座位、方向盘和车头曲线在 `src/bus.ts` 与 `scripts/vehicles/build-bus.py` 各有一份，改动时两边同步。
 - `src/stonework.ts` 的窗格尺寸必须与 `facade.glsl.ts` 的样式 3 一致，否则窗套和窗户对不上。
 - 江水边界用 `sunk(x, z)` 判断（桥面不算水里）；任何会移动玩家、车或行人的新代码之后都由 `main.ts` 的 `ashore()` 兜底。

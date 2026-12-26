@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { crowd, type Seat } from './figures';
+import { fitPoles } from './trolley';
 import { vehiclePart } from './vehicles';
 
 export const BUS = { len: 10.5, w: 2.5, h: 3.15 };
@@ -31,7 +32,7 @@ function passengers(): Seat[] {
 }
 /** Shirt, tie and white gloves; both hands on the wheel (C, R_ and T in build-bus.py). */
 const DRIVER: Seat = { x: 0.68, y: 0.46, z: 3.9, h: 0, pose: { clip: 'm_sit', at: 0.5, wheel: { c: [0, 0.7, 0.46], r: 0.225, tilt: 0.489, at: [0.35, 0.5] } } };
-const DRIVERS = ['m07', 'm08'];
+const DRIVERS = ['m07'];
 let aboard: ReturnType<typeof crowd> | null = null, atWheel: ReturnType<typeof crowd> | null = null;
 
 function signs() {
@@ -86,6 +87,39 @@ const pane = new THREE.MeshPhysicalMaterial({ color: 0x0a0f13, roughness: 0.04, 
 const lamp = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(3, 3, 3) }), red = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.2, 0.12, 0.06) });
 const glow = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(1.45, 1.42, 1.32) });
 
+// ---- the old trolleybus: cream over red, wooden seats, tungsten light
+const oldCoat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.5, side: THREE.DoubleSide });
+oldCoat.customProgramCacheKey = () => 'trolley-coat';
+oldCoat.onBeforeCompile = (sh) => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; float aa(float d){ return clamp(.5 - d / max(fwidth(d), 1e-4), 0., 1.); }').replace('#include <color_fragment>', `#include <color_fragment>
+    { float hub = min(length(vP.zy - vec2(${FRONT}, ${R})), length(vP.zy - vec2(${REAR}, ${R}))), flank = step(1.05, abs(vP.x)); if (hub < .566 && flank > .5 && abs(vP.x) < 1.249) discard;
+      float belt = vP.z > 4.6 ? 1. - .36 * (1. - smoothstep(0., 1., abs(vP.x))) : 1.;
+      diffuseColor.rgb = mix(vec3(.8, .7, .5), vec3(.4, .018, .022), aa(vP.y - belt));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.4, .018, .022), aa(abs(vP.y - 2.44) - .02) * step(vP.y, 2.6));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .56, .43), step(2.8, vP.y));
+      float px = length(fwidth(vP)), j = 1.; if (flank > .5 && vP.y < .98) { ${[4.55, 3.4, 2.05, 1.4, 0.7, -0.84, -1.6, -3.4, -4.3].map((z) => `j = min(j, abs(vP.z - (${z.toFixed(2)})));`).join(' ')} }
+      diffuseColor.rgb *= 1. - .7 * clamp(.5 - (j - .003) / max(px, .001), 0., 1.) * min(1., .012 / max(px, 1e-4)); diffuseColor.rgb *= mix(.45, 1., smoothstep(.24, .6, vP.y)); }`);
+};
+const oldSaloon = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), oldGlow = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(1.5, 1.35, 1.1) });
+oldSaloon.customProgramCacheKey = () => 'trolley-saloon';
+oldSaloon.onBeforeCompile = (sh) => { // the saloon is the modern bus's: whatever would stick out of the rounder ends is trimmed off
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <color_fragment>', '#include <color_fragment>\n{ float u = min(abs(vP.x) / 1.235, 1.), up = vP.z > 0. ? .1 * smoothstep(.95, .3, vP.y) + .3 * pow(smoothstep(1.05, 2.95, vP.y), 1.25) : .12 * smoothstep(.95, .3, vP.y) + .34 * pow(smoothstep(1., 2.95, vP.y), 1.2); if (abs(vP.z) > 5.21 - up - .62 * (1. - pow(max(0., 1. - pow(u, 3.7)), .4545))) discard; vec3 c = diffuseColor.rgb; float l = max(c.b, c.g); if (c.b > c.r * 1.7) c = vec3(.62, .3, .11) * l * 1.5; diffuseColor.rgb = c * vec3(1.08, .9, .68); } // blue shells become varnished slats'); };
+let plates: THREE.Mesh | null = null;
+function oldSigns() {
+  if (plates) return plates.clone();
+  const c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = 1024; c.height = 512; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#f2e6c4'; g.fillRect(0, 0, 1024, 192); g.fillStyle = '#8c1218'; g.font = '800 128px "Songti SC", "PingFang SC", serif'; g.fillText('20', 120, 100); g.fillStyle = '#1c1612'; g.font = '700 92px "Songti SC", "PingFang SC", serif'; g.fillText('外 滩 环 线', 600, 100, 740);
+  g.fillStyle = '#6e0a10'; g.fillRect(0, 192, 1024, 160); g.fillStyle = '#f0d48c'; g.font = '700 104px "Songti SC", "PingFang SC", serif'; g.fillText('上 海 电 车', 512, 274, 960);
+  g.fillStyle = '#0a3aa8'; g.fillRect(0, 352, 512, 160); g.fillStyle = '#f4f7fb'; g.font = '700 104px "DIN Alternate", "Arial Narrow", "PingFang SC", sans-serif'; g.fillText('沪D·O0020', 256, 434, 480);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const put = (w: number, h: number, y0: number, y1: number, k: number, wide = 1) => { const q = new THREE.PlaneGeometry(w, h), uv = q.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) * wide, 1 - (y1 + (y0 - y1) * uv.getY(i)) / 512); return q.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12).fill(k), 3)); };
+  plates = new THREE.Mesh(mergeGeometries([put(1.14, 0.2, 0, 192, 0.72).translate(0, 2.52, 5.062), put(1.1, 0.19, 0, 192, 0.7).rotateY(-Math.PI / 2).translate(-1.185, 2.06, 2.74), put(0.44, 0.125, 352, 512, 0.5, 0.5).translate(0, 0.42, 5.292),
+    put(0.44, 0.135, 352, 512, 0.5, 0.5).rotateY(Math.PI).translate(0, 0.62, -5.225), ...[-1, 1].map((s) => put(1.7, 0.27, 192, 352, 0.5).rotateY((s * Math.PI) / 2).translate(s * 1.256, 0.68, s > 0 ? 0.1 : 1.36))]), new THREE.MeshBasicMaterial({ map: t, vertexColors: true }));
+  return plates;
+}
+
 let kit: { signs: THREE.BufferGeometry[]; sign: THREE.Material; coats: THREE.Material[] } | null = null;
 function lettering(i: number) {
   const tone = (q: THREE.BufferGeometry, v: number) => q.setAttribute('color', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 3).fill(v), 3));
@@ -98,18 +132,18 @@ function lettering(i: number) {
 }
 let next = 0;
 /** The passengers get on once `cast` is here. */
-export function buildBus(cast: Promise<void>) {
+export function buildBus(cast: Promise<void>, old = false) {
   kit ??= { signs: ROUTES.map((_, i) => lettering(i)), sign: signs(), coats: LIVERY.map(coat) };
-  const k = kit, group = new THREE.Group(), n = next++, wheels: THREE.Object3D[] = [], part = (p: string, m: THREE.Material) => new THREE.Mesh(vehiclePart(`bus/${p}`), m);
+  const k = kit, group = new THREE.Group(), n = next++, wheels: THREE.Object3D[] = [], part = (p: string, m: THREE.Material) => new THREE.Mesh(vehiclePart(`${old && !/saloon|wheel/.test(p) ? 'trolley' : 'bus'}/${p}`), m);
   const pair = (p: string, m: THREE.Material, d: number) => new THREE.LOD().addLevel(part(p, m), 0).addLevel(part(`${p}_far`, m), d, 0.1);
   const glass = part('glass', pane), brake = part('brake', red);
   glass.renderOrder = 3; brake.visible = false;
-  group.add(part('paint', k.coats[n % k.coats.length]), pair('trim', trim, 34), pair('saloon', lit, 26), part('lamp', lamp), part('glow', glow), new THREE.Mesh(k.signs[n % ROUTES.length], k.sign), glass, brake);
+  group.add(part('paint', old ? oldCoat : k.coats[n % k.coats.length]), pair('trim', trim, 34), pair('saloon', old ? oldSaloon : lit, 26), part('lamp', lamp), part('glow', old ? oldGlow : glow), old ? oldSigns() : new THREE.Mesh(k.signs[n % ROUTES.length], k.sign), glass, brake);
   cast.then(async () => {
     const light = (y: number, up: number) => (0.26 + 0.5 * THREE.MathUtils.smoothstep(y, 0.5, 2.3)) * (0.68 + 0.45 * up);
     aboard ??= crowd(CAST, passengers(), light);
     atWheel ??= crowd(DRIVERS, [DRIVER], light, 0.93, [0.92, 1.06, 1.32]);
-    group.add(await atWheel.lod(n % 2)); group.add(await aboard.lod(n % 3));
+    group.add(await atWheel.lod(0)); group.add(await aboard.lod(n % 3));
   });
   for (const z of [FRONT, REAR]) for (const x of [-1, 1]) {
     const pivot = new THREE.Group(), w = pair(z > 0 ? 'wheel' : 'wheel_rear', trim, 26);
@@ -117,5 +151,6 @@ export function buildBus(cast: Promise<void>) {
     const spin = new THREE.Group(); spin.add(w);
     pivot.position.set(x * (W - 0.175), R, z); pivot.add(spin); group.add(pivot); wheels.push(pivot);
   }
+  if (old) fitPoles(group);
   return { group, wheels, brake };
 }

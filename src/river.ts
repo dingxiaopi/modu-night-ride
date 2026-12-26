@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GROUND_LAYER, time } from './city';
+import { buildLiner, LINER } from './liner';
 import type { P2 } from './nav';
 
 type Ring = P2[];
@@ -80,6 +81,7 @@ function materials() {
       g.fillStyle = '#26282e'; g.fillRect(x + 55, 40, 4, 176);
     }
   });
+  cabin.repeat.x = 1 / 15; // the picture holds eight windows, each just under two metres
   const names = paint(1024, 160 * NAMES.length, (g) => NAMES.forEach((n, i) => {
     g.fillStyle = ['#7a0c10', '#3a0a4a', '#0c3a80', '#101214'][i]; g.fillRect(0, i * 160, 1024, 160);
     g.fillStyle = ['#ffe6a0', '#ffd0f0', '#ffffff', '#8a8c90'][i]; g.font = '800 118px "Songti SC", "PingFang SC", "Microsoft YaHei", serif'; g.letterSpacing = '26px'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n, 524, i * 160 + 86, 940);
@@ -236,10 +238,15 @@ export function buildRiver(scene: THREE.Scene) {
   launch(cruise(44, 10.5, rose, gold, 0x20254a, 0, false), 44, 10.5, 0.33, 1, 4.1, 84);
   launch(cruise(48, 11, 0x50ffc0, gold, 0x14463c, 1, true), 48, 11, 0.56, -1, 3.5, 92);
   launch(cruise(46, 11, violet, ice, 0xe8ebee, 0, false), 46, 11, 0.24, -1, 4.2, 75);
-  launch(barge(), 68, 12.5, 0.46, 1, 2.7, 8); launch(barge(), 68, 12.5, 0.29, -1, 2.5, 16); launch(barge(), 68, 12.5, 0.66, 1, 2.7, 4);
+  launch(barge(), 68, 12.5, 0.46, 1, 2.7, 118); launch(barge(), 68, 12.5, 0.29, -1, 2.5, 116); launch(barge(), 68, 12.5, 0.66, 1, 2.7, 114);
+  // a cruise liner has the middle of the channel; another lies at the North Bund terminal
+  launch(buildLiner('海上明珠', 'PEARL OF THE SEA'), LINER.len, LINER.w, 0.335, 1, 2.9, 0); const liner = fleet[fleet.length - 1];
+  { const moored = buildLiner('东方之星', 'STAR OF THE ORIENT'), a: P2 = [-540, -1034], b: P2 = [-118, -1226], l = Math.hypot(b[0] - a[0], b[1] - a[1]), u: P2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    moored.position.set((a[0] + b[0]) / 2 - u[1] * 38, 0, (a[1] + b[1]) / 2 + u[0] * 38); moored.rotation.y = Math.atan2(-u[0], -u[1]); scene.add(moored); }
   // the ferry shuttles between two piers and rests at each
   const boat = ferry(), foam = wake(34, 10.5), A = new THREE.Vector3(-812, 0, 318), B = new THREE.Vector3(-292, 0, 352);
   boat.add(foam); scene.add(boat);
+  let clock = 0; const cross = (() => { let best = 0, d = Infinity; for (let i = 0; i <= 400; i++) { const p = curve.getPointAt(i / 400), q = Math.hypot(p.x + 552, p.z - 335); if (q < d) { d = q; best = i / 400; } } return best * total; })();
   const pos = new THREE.Vector3(), tan = new THREE.Vector3();
   return function update(dt: number) {
     for (const b of fleet) {
@@ -249,7 +256,10 @@ export function buildRiver(scene: THREE.Scene) {
       b.o.position.set(pos.x - tan.z * b.off, Math.sin(time.value * 0.7 + b.ph) * 0.05 - 0.05, pos.z + tan.x * b.off);
       b.o.rotation.set(Math.sin(time.value * 0.5 + b.ph) * 0.004, Math.atan2(tan.x, tan.z), Math.sin(time.value * 0.8 + b.ph) * 0.009);
     }
-    const trip = 130, rest = 24, u = time.value % (2 * (trip + rest)), back = u > trip + rest, t = Math.min(1, (u - (back ? trip + rest : 0)) / trip), e = t * t * (3 - 2 * t);
+    const trip = 130, rest = 24, u0 = clock % (trip + rest), gap = (cross - liner.s) * liner.dir;
+    // the captain waits at the pier until the liner has gone by
+    if (!(u0 > trip + rest - 3 && gap > -LINER.len / 2 - 60 && gap < LINER.len / 2 + 60 + trip * liner.v)) clock += dt;
+    const u = clock % (2 * (trip + rest)), back = u > trip + rest, t = Math.min(1, (u - (back ? trip + rest : 0)) / trip), e = t * t * (3 - 2 * t);
     boat.position.lerpVectors(back ? B : A, back ? A : B, e);
     boat.rotation.y = Math.atan2(B.x - A.x, B.z - A.z) + (back ? Math.PI : 0);
     boat.rotation.z = Math.sin(time.value * 0.9) * 0.008;
