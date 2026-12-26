@@ -8,6 +8,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { buildBus } from './bus';
+import { buildTram } from './nanjing';
 import { loadVehicle } from './vehicles';
 import { brakeGlow, buildCar, SHAPES } from './cars';
 import { buildScooter } from './scooter';
@@ -15,7 +16,7 @@ import { GROUND_LAYER } from './city';
 import { lampLit } from './light';
 import { makePhone, PHONE, showOn } from './phone';
 
-export type CarKind = 'sedan' | 'taxi' | 'suv' | 'police' | 'mpv' | 'ev' | 'm3' | 'my' | 'ebike' | 'bus' | 'trolley';
+export type CarKind = 'sedan' | 'taxi' | 'suv' | 'police' | 'mpv' | 'ev' | 'm3' | 'my' | 'ebike' | 'bus' | 'trolley' | 'ding';
 export const SPECS: Record<CarKind, { top: number; acc: number; turn: number; r: number; len: number; label: string }> = {
   sedan: { top: 44, acc: 11, turn: 2.1, r: 1.0, len: 4.9, label: '轿车' },
   taxi: { top: 40, acc: 10, turn: 2.2, r: 1.0, len: 4.75, label: '出租车' },
@@ -28,6 +29,7 @@ export const SPECS: Record<CarKind, { top: number; acc: number; turn: number; r:
   ebike: { top: 23, acc: 9, turn: 2.9, r: 0.45, len: 1.8, label: '外卖电瓶车' },
   bus: { top: 24, acc: 5, turn: 1.15, r: 1.25, len: 10.5, label: '公交车' },
   trolley: { top: 19, acc: 4.6, turn: 1.15, r: 1.25, len: 10.5, label: '20路无轨电车' },
+  ding: { top: 7, acc: 3, turn: 3.4, r: 1.05, len: 6.5, label: '南京路铛铛车' },
 };
 const TESLA = [0xf0f1f2, 0xf0f1f2, 0x0b0c0f, 0x4c5158, 0x12336e, 0x8c0c18];
 const PAINTS = [0xe4e6e8, 0x101216, 0x6f767e, 0x6a0f1a, 0x14305c, 0xf2f1ec, 0x26332e, 0x8a7f70];
@@ -71,6 +73,7 @@ export function makeCar(kind: CarKind, livery = 0) {
   let siren: THREE.Mesh[] = [], wheels: THREE.Object3D[] = [], brake: THREE.Object3D | null = null;
   if (kind === 'ebike') { const { paint, box } = LIVERIES[livery % LIVERIES.length], b = buildScooter(paint, box); group.add(b.group); wheels = b.wheels; }
   else if (kind === 'bus' || kind === 'trolley') { const b = buildBus(fullCast, kind === 'trolley'); group.add(b.group); wheels = b.wheels; brake = b.brake; }
+  else if (kind === 'ding') group.add(buildTram(fullCast).group);
   else {
     const PAINTS_ = kind === 'm3' || kind === 'my' ? TESLA : PAINTS;
     const car = buildCar(kind, kind === 'taxi' ? 0x0f9a94 : kind === 'police' ? 0xf0f0f0 : PAINTS_[Math.floor(Math.random() * PAINTS_.length)]);
@@ -131,7 +134,7 @@ function enrol(name: string, g: GLTF) {
 const FIRST: Record<string, number> = { rider: 363, m07: 288, f02: 347, m02: 299 }; // kB
 /** The moves, the rider and a few passers-by: enough to start. `restOfCast` brings the others. */
 export async function loadPeople() {
-  const [anims] = await Promise.all([fetchModel('anims', 415000), loadVehicle('bus', 525000), loadVehicle('trolley', 297520), loadVehicle('liner', 276696), loadVehicle('scooter', 327000), loadVehicle('bike', 104000), loadVehicle('bund', 823960, 'city'), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
+  const [anims] = await Promise.all([fetchModel('anims', 415000), loadVehicle('bus', 525000), loadVehicle('dingding', 148600), loadVehicle('trolley', 297520), loadVehicle('liner', 276696), loadVehicle('scooter', 327000), loadVehicle('bike', 104000), loadVehicle('bund', 823960, 'city'), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
   for (const c of anims.animations) {
     clips.set(c.name, c);
     if (/walk|stroll|run/.test(c.name)) speeds.set(c.name, prepare(c));

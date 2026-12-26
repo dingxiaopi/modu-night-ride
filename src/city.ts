@@ -1,3 +1,4 @@
+import { buildNanjing, NANJING } from './nanjing';
 import { buildKerbs } from './kerb';
 // Builds the static city: facades, landmarks, ground, river and street furniture.
 import { GROUND_LAYER } from './layers';
@@ -633,6 +634,11 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     float led = (1. - smoothstep(.05, .09 + fr, abs(mod(r + 4., 16.) - 8.))) * step(.25, fract(a * 72.));
     c += led * mix(vec3(1., .25, .6), vec3(.45, .3, 1.), .5 + .5 * sin(time * .8 - r * .1)) * 1.1; c += wet(.55, texture2D(tPaveN, vW.xz / 1.8).xy - .5);`);
   layer(strip(map.walks, 0), -18, 'c = texture2D(tPave, vW.zx / 1.6).rgb * vec3(.72, .7, .7) * (.7 + .4 * noise(vW.xz * .5)); c = lit(c); c += wet(.45, texture2D(tPaveN, vW.zx / 1.6).xy - .5);');
+  // Nanjing Road: pale granite from wall to wall, and the red-gold band down the middle
+  { const own = map.walks.filter((w) => w.n === NANJING);
+    layer(strip(own.map((w) => ({ ...w, w: 17 })), 0), -17.95, `if (vU.x > 90.) { c = vec3(0.); } vec2 q = vW.xz / 1.4; c = texture2D(tPave, vW.xz / 1.9).rgb * mix(vec3(.62, .58, .54), vec3(.42, .39, .37), step(.5, hash(floor(vec2(vU.x < 90. ? vU.x : q.x, vU.y) / 1.2)))) * (.8 + .3 * noise(vW.xz * .4)); c = lit(c); c += wet(.75, texture2D(tPaveN, vW.xz / 1.9).xy - .5);`);
+    layer(strip(own.map((w) => ({ ...w, w: 4.6 })), 0), -17.9, `if (vU.x > 90.) discard; float a = abs(vU.x), e = smoothstep(.05, .02, abs(a - 2.1)), j = smoothstep(.02, .008, abs(fract(vU.y / 2.4 + .5) - .5) * 2.4);
+      c = texture2D(tPave, vW.xz / 2.6).rgb * mix(vec3(.7, .34, .24), vec3(.55, .25, .18), step(.5, fract(vU.y / 4.8))) * (1. - .5 * j); c = mix(c, vec3(.85, .6, .22), e * .8); c = lit(c); c += wet(1., texture2D(tPaveN, vW.xz / 2.6).xy - .5);`); }
   mirror.renderOrder = -17;
   mirror.frustumCulled = false;
   mirror.layers.set(GROUND_LAYER);
@@ -756,6 +762,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   sky.frustumCulled = false;
   scene.add(sky);
   { const kerbs = buildKerbs(map.roads, street.crossings, (x, z) => !map.water.some((r) => pointIn(x, z, r)), new THREE.Color(FOG), FOG_DENSITY); kerbs.traverse((o) => o.layers.set(GROUND_LAYER)); scene.add(kerbs); }
+  buildNanjing(map, scene, walls, street.trunks);
   fuse(scene);
   return { walls, sunk, street, mirror, river: buildRiver(scene) };
 }

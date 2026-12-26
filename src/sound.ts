@@ -68,6 +68,8 @@ export function createSound() {
   return {
     chime,
     horn(bike: boolean) { if (bike) blast([1180, 1490], 2600, 0.05, 0.28, 'square'); else blast([392, 494], 1500, 0.09, 0.45); },
+    /** Two strokes of a tram's bell; `near` 0..1. */
+    ding(near: number) { const t = ac.currentTime; for (const d of [0, 0.34]) for (const [k, g, len] of [[1, 1, 1.3], [2.76, 0.45, 0.7], [5.4, 0.2, 0.3]]) ping(1320 * k, t + d, 0.09 * near * g, len); },
     crash(force: number) { const k = Math.min(1, force / 18); thump(240 + 500 * k, 0.25 + 0.6 * k, 0.25 + 0.35 * k); if (k > 0.35) thump(3800, 0.16 * k, 0.5); },
     pickup() { const t = ac.currentTime; ping(784, t, 0.09, 0.35); ping(1175, t + 0.11, 0.09, 0.5); },
     cash() { const t = ac.currentTime; [1047, 1319, 1568, 2093].forEach((f, i) => ping(f, t + i * 0.085, 0.085, 0.55)); },

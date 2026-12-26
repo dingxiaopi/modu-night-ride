@@ -13,6 +13,7 @@ import { Mirror } from './mirror';
 import { sharpOutput, steadyScale } from './screen';
 import { along, buildTunnel, inTunnel, TUNNEL } from './tunnel';
 import { dish } from './stalls';
+import { NANJING, tramLine, tramNear } from './nanjing';
 import { buildRain, rain } from './rain';
 import { buildCircuit, circuit, trackPoles } from './trolley';
 import { isTouch, touchControls, type Stick } from './touch';
@@ -168,7 +169,7 @@ function placeOnRoad(c: Car, i: number) {
 /** Cars take the middle of their half of the road, scooters hug the kerb. */
 const laneOffset = (w: number, kind: CarKind) => (kind === 'ebike' ? Math.max(1, w / 2 - 0.75) : w < 6 ? 0.8 : w / 4);
 
-const TRAFFIC = 38, SCOOTERS = 12, BUSES = 4, TROLLEYS = 4, PEDS = 60;
+const TRAFFIC = 38, SCOOTERS = 12, BUSES = 4, TROLLEYS = 4, PEDS = 72;
 for (let i = 0; i < TRAFFIC; i++) {
   const c = spawnCar((['taxi', 'taxi', 'sedan', 'sedan', 'suv', 'ev', 'mpv', 'suv', 'm3', 'my', 'my'] as const)[i % 11], 0, 0, 0, 'ai');
   for (let k = 0; k < 20; k++) { const n = nodeNear(15, 380); if (n >= 0 && placeOnRoad(c, n)) break; }
@@ -188,12 +189,14 @@ function placeOnWire(c: Car, i: number) {
 /** Back on the wire somewhere the player cannot see it happen. */
 function returnToWire(c: Car) { for (let k = 0; k < 60; k++) { const i = Math.floor(Math.random() * circuit.length); if (distMe(graph.nodes[circuit[i]]) > 170 && placeOnWire(c, i)) return true; } return false; }
 for (let i = 0; circuit.length && i < TROLLEYS; i++) { const c = spawnCar('trolley', 0, 0, 0, 'ai'); for (let k = 0; k < 20 && !placeOnWire(c, (Math.floor(((i + 0.3) * circuit.length) / TROLLEYS) + k) % circuit.length); k++); }
+for (let i = 0; tramLine().length && i < 2; i++) { const c = spawnCar('ding', 0, 0, 0, 'ai'), l = tramLine(), k = Math.floor((i + 0.22) * l.length / 2), a = l[k], b = l[(k + 2) % l.length]; Object.assign(c, { x: a[0], z: a[1], h: Math.atan2(b[0] - a[0], b[1] - a[1]), leg: k }); }
 for (let i = 0; i < SCOOTERS; i++) {
   const c = spawnCar('ebike', 0, 0, 0, 'ai', i + 1);
   for (let k = 0; k < 20; k++) { const n = nodeNear(15, 260); if (n >= 0 && placeOnRoad(c, n)) break; }
 }
 
-const pedWays = [...map.walks.filter((w) => w.k !== 'steps').map((w) => ({ p: w.p, o: 0.7 })),
+const promenade = map.walks.filter((w) => w.n === NANJING); // crowded, and people leave the middle to the trams
+const pedWays = [...map.walks.filter((w) => w.k !== 'steps' && w.n !== NANJING).map((w) => ({ p: w.p, o: 0.7 })), ...Array.from({ length: 8 }, (_, k) => promenade.map((w) => ({ p: w.p, o: 4.9 + (k % 4) * 0.9 }))).flat(),
   ...map.roads.filter((r) => r.w >= 7 && !r.b).map((r) => ({ p: r.p, o: r.w / 2 + 2.9 }))].filter((w) => w.p.length > 1);
 const wet = (x: number, z: number) => map.water.some((r) => {
   let c = false;
@@ -738,7 +741,26 @@ function steerTo(c: Car, x: number, z: number) {
   return clamp(-wrap(Math.atan2(x - c.x, z - c.z) - c.h) * 2.4, -1, 1);
 }
 
+/** The trams of Nanjing Road: at a walking pace along their loop, ringing at whoever is in the way, with a pause at either end. */
+function driveTram(c: Car, dt: number) {
+  const l = tramLine(), n = l.length, off = (i: number) => (l[i % n][0] - c.x) ** 2 + (l[i % n][1] - c.z) ** 2;
+  if (off(c.leg) > 144) c.leg = tramNear(c.x, c.z);
+  for (let k = 0; k < 20 && off(c.leg + 1) < off(c.leg); k++) c.leg = (c.leg + 1) % n;
+  const t = l[(c.leg + 4) % n], fx = Math.sin(c.h), fz = Math.cos(c.h), steer = steerTo(c, t[0], t[1]);
+  let want = 2.6 * (1 - 0.45 * Math.abs(steer)), held = false;
+  const block = (x: number, z: number, wide: number, reach: number) => { const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz; if (f > 0 && f < reach && Math.abs(dx * fz - dz * fx) < wide) { want = 0; held = true; } };
+  for (const p of peds) if (!p.down) block(p.x, p.z, 1.35, 5.6);
+  if (!player.car) block(player.x, player.z, 1.4, 5.8);
+  for (const o of cars) if (o !== c) block(o.x, o.z, 2.4, 6.5 + SPECS[o.kind].len / 2);
+  c.rest -= dt;
+  if (c.rest < -30 && (c.leg < 3 || Math.abs(c.leg - Math.floor(n / 2)) < 3)) c.rest = 9;
+  if (c.rest > 0) want = 0;
+  if ((c.off -= dt) < 0) { c.off = held ? 3.5 : 11; const near = clamp(1 - distMe(c) / 60, 0, 1); if (near > 0 && !shot) sound?.ding(near * near); }
+  c.stuck = 0;
+  moveCar(c, clamp((want - c.v) * 0.8, 0, 1), steer, c.v > want + 0.3, dt);
+}
 function driveAI(c: Car, dt: number) {
+  if (c.kind === 'ding') { driveTram(c, dt); return; }
   if (c.kind === 'trolley' ? c.stuck > 14 && distMe(c) > 150 : distMe(c) > 430 || c.to < 0 || c.stuck > 6) {
     if (c.kind === 'trolley') { returnToWire(c); return; }
     const n = nodeNear(150, 400);
@@ -1270,6 +1292,7 @@ function step(dt: number) {
   else player.m.move(0, dt), player.m.group.position.set(player.x, 0, player.z), player.m.group.rotation.set(0, player.h, 0);
   for (const c of cars) if (c.driver === 'ai') { if (!tube) driveAI(c, dt); } else if (c.driver === 'none') {
     moveCar(c, 0, 0, true, dt);
+    if (c.kind === 'ding' && distMe(c) > 120) { const k = tramNear(c.x, c.z), a = tramLine()[k], b = tramLine()[(k + 2) % tramLine().length]; Object.assign(c, { x: a[0], z: a[1], h: Math.atan2(b[0] - a[0], b[1] - a[1]), v: 0, leg: k, driver: 'ai', hp: 100 }); }
     if (c.kind === 'trolley' && distMe(c) > 170 && returnToWire(c)) { c.driver = 'ai'; c.hp = 100; }
     if (c.mate && distMe(c) > 170) { const n = nodeNear(120, 260); if (n >= 0 && placeOnRoad(c, n)) { c.driver = 'ai'; c.hp = 100; } } // out of sight, back to work
   }
@@ -1339,7 +1362,7 @@ function tick(dt: number, view = shot) {
     let shore = 999;
     for (const v of street.views) shore = Math.min(shore, Math.hypot(v.x - me().x, v.z - me().z));
     sound.update({
-      drive: c && { v: c.v, type: c.kind === 'ebike' ? 'bike' : ['ev', 'm3', 'my', 'trolley'].includes(c.kind) ? 'electric' : 'petrol', skid: c.kind !== 'ebike' && down('Space') && Math.abs(c.v) > 6 },
+      drive: c && { v: c.v, type: c.kind === 'ebike' ? 'bike' : ['ev', 'm3', 'my', 'trolley', 'ding'].includes(c.kind) ? 'electric' : 'petrol', skid: c.kind !== 'ebike' && down('Space') && Math.abs(c.v) > 6 },
       walk: c ? 0 : walking, siren: wanted ? clamp(1 - cop / 180, 0, 1) : 0, river: clamp(1 - shore / 130, 0, 1), rain: rain.value,
       bells: 1 / (1 + (Math.hypot(me().x - CUSTOM_HOUSE[0], me().z - CUSTOM_HOUSE[1]) / 190) ** 2),
     }, dt);
