@@ -37,8 +37,26 @@ export function columnShape(h: number) {
   return g;
 }
 
+/** Cases yellow and stain with age. */
+export const weathered = (k: number) => { const v = Math.abs(Math.sin(k * 57.3 + 4.1) * 43758.5) % 1; return new THREE.Color(1, 1, 1).lerp(new THREE.Color(0.62, 0.55, 0.42), v * v * 0.9).multiplyScalar(0.75 + 0.3 * ((v * 7) % 1)); };
+let coolMat: THREE.MeshStandardMaterial | null = null;
+/** Outdoor units of air-conditioners, grouped so that only the nearest carry their grilles and pipes. */
+export function aircons(to: THREE.Object3D, all: { m: THREE.Matrix4; c: THREE.Color }[]) {
+  coolMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.05, side: THREE.DoubleSide });
+  const groups = new Map<string, typeof all>();
+  for (const q of all) { const k = `${Math.floor(q.m.elements[12] / 36)},${Math.floor(q.m.elements[14] / 36)}`, l = groups.get(k); if (l) l.push(q); else groups.set(k, [q]); }
+  for (const l of groups.values()) {
+    const c = new THREE.Vector3(), v = new THREE.Vector3(); for (const q of l) c.add(v.setFromMatrixPosition(q.m)); c.divideScalar(l.length).setY(0);
+    const lod = new THREE.LOD(), back = new THREE.Matrix4().makeTranslation(-c.x, 0, -c.z); lod.position.copy(c); lod.name = 'aircons';
+    const make = (n: string) => { const o = new THREE.InstancedMesh(vehiclePart(`washing/${n}`), coolMat!, l.length); l.forEach((q, i) => { o.setMatrixAt(i, q.m.clone().premultiply(back)); o.setColorAt(i, q.c); }); o.computeBoundingSphere(); o.layers.set(GROUND_LAYER); return o; };
+    lod.addLevel(make('aircon_solid'), 0).addLevel(make('aircon_mid'), 26, 0.05).addLevel(make('aircon_far'), 55, 0.05).addLevel(new THREE.Object3D(), 140); to.add(lod);
+    lod.updateWorldMatrix(true, true); lod.updateMatrixWorld = () => {}; // they never move: spare the walk every frame
+  }
+}
+
 type Piece = 'win_plain' | 'win_tri' | 'win_seg' | 'win_balcony' | 'win_arch' | 'modillion';
 export class Stonework {
+  private cool: { m: THREE.Matrix4; c: THREE.Color }[] = [];
   private blocks = new Map<string, Map<Piece, { m: THREE.Matrix4; c: THREE.Color }[]>>();
   private put(kind: Piece, x: number, y: number, z: number, turn: number, c: THREE.Color, long = 1) {
     const k = `${Math.floor(x / 70)},${Math.floor(z / 70)}`, b = this.blocks.get(k) ?? new Map(), l = b.get(kind) ?? [];
@@ -78,7 +96,23 @@ export class Stonework {
       for (let k = 0; k < n; k++) { const s = (k + 0.5) * (L / n); if (!taken(...at(s, 1.3))) this.put('modillion', ...at3(at(s, -inset), H - 1.08), turn, colour(H - 1.6), long); }
     });
   }
+  /** Outdoor units on the piers between the windows of ordinary old blocks (styles 0 and 1: cells of 3.3 x 3.5 m). */
+  cooling(b: Building, seed: number, taken: (x: number, z: number) => boolean) {
+    const ring = area(b.p) < 0 ? [...b.p].reverse() : b.p, share = 0.16 + 0.34 * fract(seed * 43), inset = 0.01 + seed * 0.09;
+    let u = 0, n = Math.floor(seed * 1e5);
+    ring.forEach((a, i) => {
+      const c = ring[(i + 1) % ring.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]), u0 = u; u += L; if (L < 5) return;
+      const t: P2 = [(c[0] - a[0]) / L, (c[1] - a[1]) / L], o: P2 = [t[1], -t[0]], turn = Math.atan2(o[0], o[1]);
+      for (let col = Math.ceil((u0 + 0.8) / 3.3); col * 3.3 < u0 + L - 0.8; col++) {
+        const s = col * 3.3 - u0, x = a[0] + t[0] * s, z = a[1] + t[1] * s; if (taken(x + o[0] * 1.2, z + o[1] * 1.2)) continue;
+        for (let row = 1; (row + 1) * 3.5 < b.h - 0.3; row++) { n++; if (fract(Math.sin(n * 12.9898) * 43758.5453) > share) continue;
+          const y = row * 3.5 + 0.95 + fract(n * 0.377) * 0.9; if (y < 5) continue;
+          this.cool.push({ m: new THREE.Matrix4().makeRotationY(turn).setPosition(x - o[0] * inset, y, z - o[1] * inset), c: weathered(n) }); }
+      }
+    });
+  }
   build(scene: THREE.Object3D) {
+    aircons(scene, this.cool);
     const mat = baked(0);
     for (const kinds of this.blocks.values()) {
       const all = [...kinds.values()].flat(), box = new THREE.Box3(), v = new THREE.Vector3();

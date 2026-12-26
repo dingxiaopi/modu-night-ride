@@ -134,7 +134,7 @@ function enrol(name: string, g: GLTF) {
 const FIRST: Record<string, number> = { rider: 363, m07: 288, f02: 347, m02: 299 }; // kB
 /** The moves, the rider and a few passers-by: enough to start. `restOfCast` brings the others. */
 export async function loadPeople() {
-  const [anims] = await Promise.all([fetchModel('anims', 415000), loadVehicle('bus', 525000), loadVehicle('lilong', 207648, 'city'), loadVehicle('dingding', 148600), loadVehicle('trolley', 297520), loadVehicle('liner', 276696), loadVehicle('scooter', 327000), loadVehicle('bike', 104000), loadVehicle('bund', 823960, 'city'), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
+  const [anims] = await Promise.all([fetchModel('anims', 415000), loadVehicle('bus', 525000), loadVehicle('lilong', 219244, 'city'), loadVehicle('washing', 185700, 'city'), loadVehicle('dingding', 148600), loadVehicle('trolley', 297520), loadVehicle('liner', 276696), loadVehicle('scooter', 327000), loadVehicle('bike', 104000), loadVehicle('bund', 823960, 'city'), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
   for (const c of anims.animations) {
     clips.set(c.name, c);
     if (/walk|stroll|run/.test(c.name)) speeds.set(c.name, prepare(c));

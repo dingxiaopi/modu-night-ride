@@ -96,10 +96,26 @@ for kind in ('gate_a', 'gate_b'):
 # ---- the back: kitchen door, small windows, pipes; or a one-bay shop on the street
 wall('back_a', -W, W, 0, 6.5, R, -1, [(-1.6, -0.5, 1.15, 2.3), (0.55, 1.45, 0, 2.2), (-1.45, -0.25, 4.1, 5.5), (0.5, 1.5, 4.1, 5.5)]); b = P('back_a_solid')
 window('back_a', -1.6, -0.5, 1.15, 2.3, R, -1, 2, 2, WOOD, True); window('back_a', -1.45, -0.25, 4.1, 5.5, R, -1, 3, 3, WOOD); window('back_a', 0.5, 1.5, 4.1, 5.5, R, -1, 2, 3, WOOD)
-b.box((0.9, 2.2, 0.06), (1.0, 1.1, R + 0.14), PAINT, 0.01, 1); b.cyl(0.02, 0.04, (0.66, 1.05, R + 0.1), BRASS, 'z', 8); b.box((1.1, 0.12, 0.3), (1.0, 0.06, R - 0.05), STONE, 0.02, 1); b.box((1.3, 0.05, 0.55), (1.0, 2.5, R - 0.27), ZINC, 0.01, 1, Matrix.Rotation(0.25, 4, 'X'))
+b.cyl(0.02, 0.04, (0.66, 1.05, R + 0.1), BRASS, 'z', 8); b.box((1.1, 0.12, 0.3), (1.0, 0.06, R - 0.05), STONE, 0.02, 1)
 for x in (-1.95, 1.92): b.tube([(x, 6.6, R - 0.07), (x, 0.25, R - 0.07), (x, 0.12, R - 0.2)], 0.045, ZINC, 8); [b.box((0.14, 0.03, 0.06), (x, y, R - 0.05), IRON, 0, 1) for y in (1.4, 3.4, 5.4)]
-b.box((0.75, 0.5, 0.3), (0.1, 3.4, R - 0.2), srgb(0xb8b8b0), 0.03, 2); b.cyl(0.18, 0.02, (0.02, 3.4, R - 0.355), IRON, 'z', 18); [b.box((0.03, 0.03, 0.4), (0.1 + o, 3.12, R - 0.2), IRON, 0, 1) for o in (-0.3, 0.3)]
-b.box((0.85, 0.12, 0.5), (-1.05, 0.72, R - 0.27), srgb(0x8c8a86), 0.03, 2); b.box((0.62, 0.7, 0.36), (-1.05, 0.34, R - 0.22), srgb(0x6a6864), 0.02, 1); b.tube([(-1.05, 1.1, R - 0.03), (-1.05, 1.1, R - 0.2), (-1.05, 1.0, R - 0.24)], 0.014, BRASS, 6)
+# plank door with rails, a wired glass light, hinges and a lock
+for k in range(6): b.box((0.143, 1.62, 0.04), (0.63 + k * 0.148, 0.83, R + 0.15), tuple(v * (0.85 + 0.1 * (k % 3)) for v in PAINT), 0.008, 1)
+for y, h in ((0.12, 0.18), (0.95, 0.13), (1.6, 0.1), (2.14, 0.1)): b.box((0.9, h, 0.03), (1.0, y, R + 0.12), PAINT, 0.008, 1)
+for x in (0.6, 1.0, 1.4): b.box((0.07, 0.5, 0.035), (x, 1.87, R + 0.13), PAINT, 0.006, 1)
+P('back_a_pane').add([(1.42, 1.64, R + 0.16), (0.58, 1.64, R + 0.16), (0.58, 2.1, R + 0.16), (1.42, 2.1, R + 0.16)], [[0, 1, 2, 3]], GLASS, False)
+for y in (0.3, 1.5): b.box((0.24, 0.035, 0.012), (1.32, y, R + 0.1), IRON, 0.003, 1)
+b.box((0.07, 0.11, 0.05), (0.66, 1.02, R + 0.1), BRASS, 0.008, 2)
+# corrugated awning on a light iron frame
+n = 44; prof = lambda z, y, t: [(0.32 + 1.36 * i / n, y + 0.018 * math.sin(i * math.pi / 2) + t, z) for i in range(n + 1)]
+b.loft([prof(R - 0.02, 2.62, 0), prof(R - 0.35, 2.52, 0), prof(R - 0.68, 2.4, 0)], srgb(0x5f8a86), closed=False, caps=False)
+for x in (0.36, 1.64): b.tube([(x, 2.58, R), (x, 2.36, R - 0.66)], 0.011, IRON, 6); b.tube([(x, 2.12, R), (x, 2.38, R - 0.6)], 0.009, IRON, 6)
+b.tube([(0.32, 2.36, R - 0.66), (1.68, 2.36, R - 0.66)], 0.011, IRON, 6)
+# terrazzo sink: a real basin on two brick piers, with a waste pipe
+rr = lambda w, d, y, r=0.05: [(-1.05 + sx * (w / 2 - r) + r * math.cos(math.radians(a + q)), y, R - 0.28 + sz * (d / 2 - r) + r * math.sin(math.radians(a + q))) for sx, sz, a in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)) for q in (0, 30, 60, 90)]
+T_ = srgb(0x8f8a7e); b.loft([rr(0.7, 0.4, 0.5), rr(0.78, 0.46, 0.56), rr(0.82, 0.5, 0.76), rr(0.82, 0.5, 0.79), rr(0.74, 0.42, 0.79, 0.04), rr(0.72, 0.4, 0.76, 0.04), rr(0.62, 0.3, 0.6, 0.04), rr(0.5, 0.2, 0.585, 0.04)][::-1], T_, caps=False); b.add(rr(0.5, 0.2, 0.585, 0.04), [list(range(16))[::-1]], srgb(0x4a4843), False); b.add(rr(0.7, 0.4, 0.5), [list(range(16))], srgb(0x4a4843), False)
+for x in (-1.32, -0.78): P('back_a_brick').box((0.13, 0.5, 0.36), (x, 0.25, R - 0.22), GREY, 0, 1)
+b.tube([(-1.05, 0.52, R - 0.28), (-1.05, 0.34, R - 0.28), (-1.0, 0.28, R - 0.2), (-0.95, 0.12, R - 0.1)], 0.022, ZINC, 8, 12); b.lathe([(0.12, 0.0), (0.15, 0.2), (0.155, 0.21), (0.14, 0.2), (0.11, 0.02), (0, 0.02)], (-0.4, 0, R - 0.3), srgb(0x3a7ab0), 'y', 20)
+b.tube([(-1.05, 1.1, R - 0.03), (-1.05, 1.1, R - 0.2), (-1.05, 1.0, R - 0.24)], 0.014, BRASS, 6)
 P('back_a_brick').box((4.2, 0.13, 0.05), (0, 3.02, R - 0.01), RED, 0, 1); P('back_a_brick').box((4.2, 0.13, 0.05), (0, 5.85, R - 0.01), RED, 0, 1)
 wall('back_b', -W, W, 2.95, 6.5, R, -1, [(-1.5, 1.5, 4.2, 5.7)], RED); window('back_b', -1.5, 1.5, 4.2, 5.7, R, -1, 5, 3, WOOD); b = P('back_b_solid')
 wall('back_b', -W, -1.85, 0, 2.95, R, -1, (), RED); wall('back_b', 1.85, W, 0, 2.95, R, -1, (), RED)

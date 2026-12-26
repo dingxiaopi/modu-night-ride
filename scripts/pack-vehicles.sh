@@ -4,8 +4,8 @@ set -e
 cd "$(dirname "$0")/.."
 BLENDER=${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}
 mkdir -p data/vehicles public/vehicles data/city public/city
-for n in ${@:-bus trolley dingding scooter bike bund lilong liner}; do
-  from=vehicles; to=vehicles; case $n in bund|lilong) from=bund; to=city;; esac; [ "$n" = liner ] && from=ships
+for n in ${@:-bus trolley dingding scooter bike bund lilong washing liner}; do
+  from=vehicles; to=vehicles; case $n in bund|lilong|washing) from=bund; to=city;; esac; [ "$n" = liner ] && from=ships
   "$BLENDER" -b -P "scripts/$from/build-$n.py" -- "data/$to/$n.glb" 2>&1 | grep -E "triangles|Error|error|Traceback|line|bake" || true
   npx --yes @gltf-transform/cli@4.5.1 optimize "data/$to/$n.glb" "public/$to/$n.glb" --compress meshopt --flatten false --join false --instance false --palette false --simplify false --weld true --prune false >/dev/null
 done

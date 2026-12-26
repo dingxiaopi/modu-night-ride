@@ -7,6 +7,7 @@ import { crowd, type Seat } from './figures';
 import { GROUND_LAYER } from './layers';
 import { fullCast } from './models';
 import type { CityMap, P2, Walls, Way } from './nav';
+import { aircons, weathered } from './stonework';
 import { vehiclePart } from './vehicles';
 
 export const LILONG = '和安里';
@@ -53,17 +54,27 @@ function materials() {
 const flipped = (g: THREE.BufferGeometry) => { const o = g.clone().scale(-1, 1, 1), ix = o.index!.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } return o; };
 const rnd = (k: number) => { const v = Math.sin(k * 91.7 + 13.1) * 43758.5453; return v - Math.floor(v); };
 
-/** Things on a pole: `kind` 0 shirt, 1 trousers, 2 towel or sheet. Hung from y 0. */
-function garment(kind: number, w: number, h: number, color: number, stripe: number) {
-  const shape = new THREE.Shape(), P = (l: number[][]) => l.forEach(([x, y], i) => (i ? shape.lineTo(x * w, -y * h) : shape.moveTo(x * w, -y * h)));
-  if (kind === 0) P([[-0.62, 0.08], [-0.28, 0], [-0.1, 0.05], [0.1, 0.05], [0.28, 0], [0.62, 0.08], [0.6, 0.34], [0.36, 0.3], [0.34, 1], [-0.34, 1], [-0.36, 0.3], [-0.6, 0.34]]); else if (kind === 1) P([[-0.4, 0], [0.4, 0], [0.42, 1], [0.08, 1], [0, 0.3], [-0.08, 1], [-0.42, 1]]); else P([[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]]);
-  let g: THREE.BufferGeometry = new THREE.ShapeGeometry(shape); g = g.toNonIndexed();
-  for (let k = 0; k < 2; k++) { // finer triangles, so that it can billow
-    const p = g.attributes.position, out: number[] = []; for (let i = 0; i < p.count; i += 3) { const [a, b, c] = [0, 1, 2].map((j) => new THREE.Vector3().fromBufferAttribute(p, i + j)), m = [a.clone().lerp(b, 0.5), b.clone().lerp(c, 0.5), c.clone().lerp(a, 0.5)]; for (const q of [a, m[0], m[2], m[0], b, m[1], m[2], m[1], c, m[0], m[1], m[2]]) out.push(q.x, q.y, q.z); }
-    g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(out, 3)); }
-  const n = g.attributes.position.count, col = new Float32Array(n * 3), hang = new Float32Array(n), A = new THREE.Color(color), B = new THREE.Color(stripe), p = g.attributes.position;
-  for (let i = 0; i < n; i++) { const y = -p.getY(i); hang[i] = y; (stripe >= 0 && Math.floor(y / 0.09) % 2 ? B : A).toArray(col, i * 3); }
-  return g.setAttribute('color', new THREE.BufferAttribute(col, 3)).setAttribute('hang', new THREE.BufferAttribute(hang, 1));
+/** Washing, by model name: width it takes on the pole, and how often it turns up. */
+const WASH = [['shirt', 0.62, 3], ['tee', 0.6, 3], ['trousers', 0.52, 3], ['dress', 0.46, 1.5], ['towel', 0.5, 2], ['sheet', 1.42, 0.8], ['small', 0.6, 1]] as const;
+/** Dyed cloth, printed with stripes, checks or flowers, stirring in the draught. Pegs and hangers keep their own colours. */
+function washing() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.time = time;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float time; varying vec3 vS, vDye, vRaw; varying float vH;').replace('#include <color_vertex>', 'vRaw = color; vDye = vec3(1.);\n#ifdef USE_INSTANCING_COLOR\n vDye = instanceColor;\n#endif\n vColor.xyz = vec3(1.);')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvS = position; vH = 0.;
+        #ifdef USE_INSTANCING
+        { vec2 at = instanceMatrix[3].xz; vH = fract(sin(dot(at, vec2(12.99, 78.23))) * 4375.8); float q = at.x * 1.3 + at.y * 1.7, h = max(0., -position.y), a = sin(time * 1.25 + q) * .5 + sin(time * 2.7 + q * 2.3) * .2 + .12;
+          transformed.z += a * h * h * .2 + sin(position.x * 7. + time * 2.1 + q) * .02 * h; transformed.x += sin(time * .9 + q) * .03 * h * h; transformed.y += abs(a) * h * h * .04; }
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vS, vDye, vRaw; varying float vH; float hq(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }').replace('#include <color_fragment>', `
+      { vec3 raw = vRaw; float grey = max(raw.r, max(raw.g, raw.b)) - min(raw.r, min(raw.g, raw.b)); if (grey > .035 || raw.g < .45) diffuseColor.rgb = raw; else {
+          vec3 dye = vDye, other = mix(vec3(.75, .73, .68), dye * .3, step(.42, dot(dye, vec3(.33)))); float px = max(fwidth(vS.x), fwidth(vS.y)), sharp = 1. - smoothstep(.006, .02, px), mode = fract(vH * 7.31);
+          if (mode > .78) dye = mix(dye, other, mix(.4, step(.6, fract(vS.y / .045)), sharp)); else if (mode > .6) { vec2 g = fract(vS.xy / .07); dye = mix(dye, other, mix(.45, .45 * step(.62, g.x) + .45 * step(.62, g.y), sharp)); }
+          else if (mode > .46) { vec2 c = floor(vS.xy / .085), f = fract(vS.xy / .085) - .5 - (vec2(hq(c), hq(c + 3.)) - .5) * .45; float r = length(f), a = atan(f.y, f.x), petal = step(r, .2 + .07 * cos(a * 5.)) * sharp; dye = mix(dye, mix(vec3(.6, .1, .14), vec3(.7, .45, .1), hq(c + 7.)), petal); dye = mix(dye, vec3(.75, .6, .2), step(r, .07) * sharp); }
+          diffuseColor.rgb = dye * raw * (.9 + .1 * sin(vS.x * 900.) * sharp); } }`);
+  };
+  return m;
 }
 
 export function buildLilong(scene: THREE.Scene, walls: Walls, lamps: P2[]) {
@@ -80,13 +91,19 @@ export function buildLilong(scene: THREE.Scene, walls: Walls, lamps: P2[]) {
       const lod = new THREE.LOD(); lod.position.copy(mid); lod.addLevel(make(g), 0); if (far) lod.addLevel(make(far), FAR, 0.05); group.add(lod);
     }
   };
-  const signs: THREE.BufferGeometry[] = [], cloth: THREE.BufferGeometry[] = [], sticks: THREE.BufferGeometry[] = [], lampAt: THREE.Matrix4[] = [], pots: THREE.Matrix4[] = [], stoves: THREE.Matrix4[] = [], bikes: THREE.Matrix4[] = [];
+  const cool: { m: THREE.Matrix4; c: THREE.Color }[] = [], signs: THREE.BufferGeometry[] = [], cloth: { kind: string; m: THREE.Matrix4; c: THREE.Color }[] = [], sticks: THREE.BufferGeometry[] = [], bamboo: THREE.BufferGeometry[] = [], lampAt: THREE.Matrix4[] = [], pots: THREE.Matrix4[] = [], stoves: THREE.Matrix4[] = [], bikes: THREE.Matrix4[] = [];
   const pick = (k: number, l: readonly number[]) => l[Math.floor(rnd(k) * l.length)], DYE = [0xe8e6e0, 0xdfe6ec, 0x8fb0cc, 0x24365a, 0xb0403c, 0xd8a0a8, 0x5a6a50, 0xe0c890, 0x30343a];
   /** A bamboo pole from `a` to `b` hung with a few clothes. */
   const pole = (a: THREE.Vector3, b: THREE.Vector3, k: number, full: number) => {
-    const d = b.clone().sub(a), l = d.length(), q = new THREE.Quaternion().setFromUnitVectors(UP, d.clone().normalize()); sticks.push(new THREE.CylinderGeometry(0.014, 0.02, l, 6).applyQuaternion(q).translate(...a.clone().lerp(b, 0.5).toArray()));
-    const turn = Math.atan2(-d.z, d.x); for (let s = 0.45, i = 0; s < l - 0.35; i++) { const r = rnd(k * 7 + i), kind = r < 0.4 ? 0 : r < 0.65 ? 1 : 2, w = kind === 2 ? 0.45 + rnd(k + i) * 0.75 : 0.5; if (rnd(k * 3.3 + i) < full) { const h = kind === 1 ? 0.95 : kind === 0 ? 0.68 : 0.6 + rnd(k + i * 2) * 0.7, p = a.clone().lerp(b, (s + w / 2) / l), c = pick(k * 5 + i, DYE);
-      cloth.push(garment(kind, w, h, c, rnd(k + i * 9) < 0.25 ? pick(k + i * 4, DYE) : -1).rotateY(turn).translate(p.x, p.y - 0.02, p.z)); } s += w + 0.14; }
+    const d = b.clone().sub(a), l = d.length(), q = new THREE.Quaternion().setFromUnitVectors(UP, d.clone().normalize()); bamboo.push(new THREE.CylinderGeometry(0.015, 0.021, l, 7).applyQuaternion(q).translate(...a.clone().lerp(b, 0.5).toArray()));
+    const turn = Math.atan2(-d.z, d.x), total = WASH.reduce((t, w) => t + w[2], 0);
+    for (let s = 0.35, i = 0; i < 12; i++) {
+      let r = rnd(k * 7 + i) * total, n = 0; while ((r -= WASH[n][2]) > 0) n++;
+      const [kind, w] = WASH[n]; if (s + w > l - 0.2) { if (w < 0.7) break; continue; }
+      if (rnd(k * 3.3 + i) < full) { const p = a.clone().lerp(b, (s + w / 2) / l), m = new THREE.Matrix4().makeRotationY(turn + (rnd(k + i * 5) < 0.5 ? Math.PI : 0) + (kind === 'towel' || kind === 'sheet' ? 0 : (rnd(k * 2 + i) - 0.5) * 0.7)).setPosition(p.x, p.y - 0.012, p.z);
+        cloth.push({ kind, m, c: new THREE.Color(pick(k * 5 + i, DYE)) }); }
+      s += w + 0.08;
+    }
   };
   ROWS.forEach((r, ri) => {
     const w = r.west ? r.z1 - r.z0 : r.x1 - r.x0, d = r.west ? r.x1 - r.x0 : r.z1 - r.z0, turn = r.west ? -Math.PI / 2 : 0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, sx = w / r.n / BAY, sz = d / DEPTH;
@@ -98,6 +115,7 @@ export function buildLilong(scene: THREE.Scene, walls: Walls, lamps: P2[]) {
     for (let i = 0; i < r.n; i++) {
       const k = ri * 20 + i;
       if (!r.west) { const x = i % 2 ? 0.3 : -0.9, a = to(i, x, 5.75, -8.2), b = a.clone().add(out(-3.1)).setY(6.15); if (rnd(k) < 0.8 && ri) pole(a, b, k, 0.85); if (rnd(k + 0.3) < 0.55) stoves.push(new THREE.Matrix4().makeRotationY(turn + Math.PI).setPosition(...to(i, -0.25, 0, -8.55).toArray())); }
+      if (!r.west && rnd(k + 1.7) < 0.7) cool.push({ m: new THREE.Matrix4().makeRotationY(turn + Math.PI).setPosition(...to(i, 0.05 + rnd(k) * 0.12, 3.18 + rnd(k + 2.2) * 0.12, -8.2).toArray()), c: weathered(k) });
       if (rnd(k + 0.6) < 0.75) pole(to(i, -2.0, 8.42, -6.4), to(i, 2.0, 8.42, -6.4), k + 0.5, 0.75);
       if (rnd(k + 0.8) < 0.5) pots.push(new THREE.Matrix4().makeRotationY(turn).setPosition(...to(i, -1.6, 0, 8.45).toArray()));
       if (rnd(k + 0.9) < 0.34) bikes.push(new THREE.Matrix4().makeRotationY(turn + Math.PI / 2 + 0.12).setPosition(...to(i, 1.75, 0, 8.72).toArray()));
@@ -116,10 +134,15 @@ export function buildLilong(scene: THREE.Scene, walls: Walls, lamps: P2[]) {
   lay('lamp', lampAt); lay('pots', pots); lay('stove', stoves);
   { const g = vehiclePart('lilong/lampglow_solid'), o = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.1, 0.95) }), lampAt.length); lampAt.forEach((m, i) => o.setMatrixAt(i, m)); o.computeBoundingSphere(); group.add(o); }
   { const g = vehiclePart('bike/near').clone(), c = g.attributes.color = g.attributes.color.clone(); for (let i = 0; i < c.count; i++) if (c.getX(i) > 0.97) c.setXYZ(i, 0.012, 0.02, 0.016); const far = vehiclePart('bike/far'), m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.2, side: THREE.DoubleSide }), make = (q: THREE.BufferGeometry) => { const o = new THREE.InstancedMesh(q, m, bikes.length); bikes.forEach((b, i) => o.setMatrixAt(i, b.clone().premultiply(new THREE.Matrix4().makeTranslation(1385, 0, 635)))); o.computeBoundingSphere(); return o; }; if (bikes.length) { const l = new THREE.LOD(); l.position.set(-1385, 0, -635); l.addLevel(make(g), 0); l.addLevel(make(far), 60); group.add(l); } }
-  // washing stirs in the draught
-  const wash = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
-  wash.onBeforeCompile = (sh) => { sh.uniforms.time = time; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hang; uniform float time;').replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float q = position.x * 1.3 + position.z * 1.7, a = sin(time * 1.3 + q) * .5 + sin(time * 2.9 + q * 2.3) * .22 + .15; transformed += vec3(normal.x, 0., normal.z) * (a * hang * hang * .3 + sin(q * 9. + hang * 5.) * .03 * hang); transformed.y += abs(a) * hang * hang * .05; }'); };
-  if (cloth.length) { const g = mergeGeometries(cloth); g.computeVertexNormals(); const o = new THREE.Mesh(g, wash); o.name = 'washing'; group.add(o); }
+  aircons(group, cool);
+  const wash = washing();
+  for (const [kind] of WASH) { // small groups, so that only what is near is drawn in full
+    const groups = new Map<string, typeof cloth>(); for (const q of cloth) if (q.kind === kind) { const k = `${Math.floor(q.m.elements[12] / 22)},${Math.floor(q.m.elements[14] / 22)}`; groups.set(k, [...(groups.get(k) ?? []), q]); }
+    for (const l of groups.values()) { const c = new THREE.Vector3(l[0].m.elements[12], 0, l[0].m.elements[14]), back = new THREE.Matrix4().makeTranslation(-c.x, 0, -c.z), lod = new THREE.LOD(); lod.position.copy(c);
+      const make = (n: string) => { const o = new THREE.InstancedMesh(vehiclePart(`washing/${n}`), wash, l.length); l.forEach((q, i) => { o.setMatrixAt(i, q.m.clone().premultiply(back)); o.setColorAt(i, q.c); }); o.computeBoundingSphere(); o.boundingSphere!.radius += 0.5; return o; };
+      lod.addLevel(make(`${kind}_solid`), 0).addLevel(make(`${kind}_solid_far`), 32, 0.05).addLevel(new THREE.Object3D(), 190); group.add(lod); }
+  }
+  if (bamboo.length) { const o = new THREE.Mesh(mergeGeometries(bamboo), new THREE.MeshStandardMaterial({ color: 0xa88650, roughness: 0.55 })); o.name = 'bamboo'; o.layers.set(GROUND_LAYER); group.add(o); }
   { const o = new THREE.Mesh(mergeGeometries(sticks.map((g) => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); return q; })), new THREE.MeshStandardMaterial({ color: 0x2c2218, roughness: 0.8 })); o.name = 'poles and wires'; o.layers.set(GROUND_LAYER); group.add(o); }
   { const o = new THREE.Mesh(mergeGeometries(signs), new THREE.MeshBasicMaterial({ map: signSheet(), color: 0xc8bca8 })); o.name = 'lane shop signs'; group.add(o); }
   // neighbours over a game of chess in the open corner at the end of the second lane, and someone minding her doorstep

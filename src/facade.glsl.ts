@@ -252,11 +252,6 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
     if (!curtain) {
       float sill = box(f, vec2(lo.x - .04, lo.y - .05), vec2(hi.x + .04, lo.y), w2); wall = mix(wall, wall * 1.5, sill * sharp);
       float under = box(f, vec2(lo.x - .04, lo.y - .13), vec2(hi.x + .04, lo.y - .05), w2); wall *= 1. - .45 * under * sharp;
-      if (st < 1.5 && h21(id + 77.) > .55 && vF.y > 5.) {
-        vec2 a = vec2(f.x - .5, f.y - .1) * cell; float ac = box(a, vec2(-.42, -.28), vec2(.42, .28), fwidth(vF) * .7) * sharp;
-        float fan = smoothstep(.23, .21, length(a - vec2(-.12, 0.)));
-        wall = mix(wall, vec3(.5, .5, .48) * mix(1., .3 + .3 * step(.5, fract(length(a - vec2(-.12, 0.)) * 22.)), fan), ac);
-      }
     }
   }
   bool triple = st == 6. && H > 5.25 && H < 5.35; // under the porticoes of the Custom House and the old bank: three arches abreast

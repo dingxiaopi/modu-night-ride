@@ -458,7 +458,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
       if (b.h > 20) f.ledge(b.p, b.h - 5.4, b.h - 4.9, 0.45, 'stone', seed);
       f.ledge(b.p, b.h - 1.1, b.h + 0.5, 0.95, 'stone', seed);
     } else if (b.s === 'glass' && size > 60 && ring[0][0] > -620) { if (Math.hypot(ring[0][0] - PEARL[0], ring[0][1] - PEARL[1]) < 620) f.relief(ring, b.h, seed); }
-    else if (b.s !== 'glass' && b.h > 7 && size > 60) f.ledge(b.p, b.h - 0.5, b.h + 0.55, 0.28, 'plain', seed);
+    else if (b.s !== 'glass' && b.h > 7 && size > 60) relief.cooling(b, seed, (x, z) => old.some((q) => q.b !== b && x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && pointIn(x, z, q.b.p))), f.ledge(b.p, b.h - 0.5, b.h + 0.55, 0.28, 'plain', seed);
     // stair heads, tanks and plant on flat roofs
     const xs = b.p.map((p) => p[0]), zs = b.p.map((p) => p[1]);
     let placed = 0;
