@@ -61,8 +61,10 @@ function mount(x, z, h) {
 }
 /** Let traffic and people settle around a new place before the camera rolls. */
 function settle(keep, secs = 8) { for (let i = 0; i < secs * 30; i++) { keep?.(); g.step(1 / 30); } keep?.(); g.calm(); }
+/** Out of the picture; the game then finds it a new place. Trolleybuses and trams keep to their own lines. */
+function away(o) { if (o.driver === 'film') o.driver = 'ai'; o.x += 300; o.stuck = 99; if (o.kind !== 'trolley' && o.kind !== 'ding') o.to = -1; }
 function clear(ride, from, to, width = 2.2) { // nobody parked right on the rider's line
-  for (let s = from; s < to; s += 3) { const p = ride.pose(s); for (const o of g.cars) if (o !== player.car && o.driver !== 'cop' && Math.hypot(o.x - p.x, o.z - p.z) < width + 1) { o.x += 260; o.to = -1; } }
+  for (let s = from; s < to; s += 3) { const p = ride.pose(s); for (const o of g.cars) if (o !== player.car && o.driver !== 'cop' && Math.hypot(o.x - p.x, o.z - p.z) < width + 1) away(o); }
 }
 const lens = (fov) => { if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } };
 
@@ -84,7 +86,7 @@ const extras = []; // other vehicles on a set line: { car, at(t) -> pose, v }
 const bundN = () => line(road([-1010, 160], [-1092, -731]), 3), bundS = () => line(road([-1100, -697], [-1010, 160]), 3), century = () => line(road([484, -54], [4, -245]), 3.5);
 function ride(path, s0, v, secs, wet = false) {
   const dist = typeof v === 'function' ? v : (t) => v * t;
-  hero.pose = hero.act = null; g.show(false); g.rainy(wet); g.beacon.visible = false; extras.length = 0;
+  hero.pose = hero.act = null; g.show(false); show.value = 0; g.rainy(wet); g.beacon.visible = false; extras.length = 0;
   mount(...['x', 'z', 'h'].map((q) => path.pose(s0)[q]));
   settle(() => put(player.car, path.pose(s0), 0.01));
   clear(path, s0 + 2, s0 + dist(secs) + 30, 3.5);
@@ -98,7 +100,7 @@ function busRide(secs) {
   const path = line(road([-1100, -697], [-1010, 160]), 1.5), s0 = 300, v = 7.5, go = ride(path, s0 - 7.5, (t) => 10.6 * t, secs), bus = g.cars.find((q) => q.kind === 'bus');
   clear(path, s0 - 30, s0 + 90, 7);
   const at = (t) => path.pose(s0 + v * t, 4.4);
-  bus.driver = 'none'; put(bus, at(0), v); extras.push({ car: bus, v, at });
+  bus.driver = 'film'; put(bus, at(0), v); extras.push({ car: bus, v, at });
   return { go, at };
 }
 /** Under the river. The mouth is where the game itself puts it: arrive, then ask to go in. */
@@ -215,7 +217,7 @@ export const SHOTS = {
   } },
 };
 
-export { bundS, by, clear, curve, extras, fly, follow, g, lens, line, mix, player, put, ride, road, scene, soft };
+export { away, bundN, bundS, century, by, clear, curve, extras, fly, follow, g, lens, line, mix, orbit, player, put, ride, road, scene, soft };
 
 const post = (path, name, body) => fetch(`${HOST}/${path}?name=${name}`, { method: 'POST', body }).then((r) => r.text());
 const jpeg = (q) => new Promise((r) => canvas.toBlob(r, 'image/jpeg', q));
@@ -223,11 +225,11 @@ const BLUR = 5, SHUTTER = 0.45; // sub-frames blended per frame, and the part of
 function draw(view, t, secs, dt, a = 1) {
   const eye = view(t, clamp(t / secs)), b = player.car; dt *= rate?.(t) ?? 1;
   if (b) { b.x -= Math.sin(b.h) * b.v * dt; b.z -= Math.cos(b.h) * b.v * dt; } // the tick rolls it forward again, onto its mark
-  for (const o of extras) { const p = o.at(t); put(o.car, { x: p.x - Math.sin(p.h) * o.v * dt, z: p.z - Math.cos(p.h) * o.v * dt, h: p.h }, o.v); }
+  for (const o of extras) { const p = o.at(t); if (o.car.driver === 'film') put(o.car, p, o.v); else put(o.car, { x: p.x - Math.sin(p.h) * o.v * dt, z: p.z - Math.cos(p.h) * o.v * dt, h: p.h }, o.v); }
   g.tick(dt, eye); c.globalAlpha = a; c.drawImage(g.renderer.domElement, 0, 0, W, H); c.globalAlpha = 1;
 }
 /** Undoes what one shot set up for itself. */
-function clean() { undo?.(); undo = after = rate = null; hero.pose = hero.act = null; g.renderer.toneMappingExposure = EXPOSURE; player.m.carry(false); player.m.lod(2); }
+function clean() { for (const q of g.cars) if (q.driver === 'film') away(q); undo?.(); undo = after = rate = null; hero.pose = hero.act = null; g.renderer.toneMappingExposure = EXPOSURE; player.m.carry(false); player.m.lod(2); }
 export async function stills(name, n = 6) {
   size(1); const { secs, setup } = SHOTS[name]; clean(); const view = setup(), all = Math.round(secs * 20);
   const want = Array.from({ length: n }, (_, i) => Math.round((all - 1) * i / (n - 1)));

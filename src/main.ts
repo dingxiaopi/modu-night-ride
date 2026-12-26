@@ -102,7 +102,7 @@ const wide = (n: { e: { w: number; tunnel: boolean }[] }, i: number) => usable(n
 
 // ---- actors
 interface Car {
-  kind: CarKind; x: number; z: number; h: number; v: number; hp: number; driver: 'none' | 'ai' | 'cop' | 'player';
+  kind: CarKind; x: number; z: number; h: number; v: number; hp: number; driver: 'none' | 'ai' | 'cop' | 'player' | 'film'; // film: scripts/film sets its position every frame
   group: THREE.Group; siren: THREE.Mesh[]; brake: THREE.Object3D | null; wheels: THREE.Object3D[]; pv: number; ph: number; steer: number; spin: number; from: number; to: number; stuck: number; off: number; dodge: number; rest: number;
   wired?: boolean; leg: number; // where on the trolley circuit it is, -1 for everyone else
   mate: ReturnType<typeof makePerson> | null; // whoever rides this scooter in the traffic
@@ -860,7 +860,7 @@ function collideCars() {
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
     const a = cars[i], b = cars[j];
     const near = 6 + long(a, b);
-    if (Math.abs(a.x - b.x) > near || Math.abs(a.z - b.z) > near) continue;
+    if (Math.abs(a.x - b.x) > near || Math.abs(a.z - b.z) > near || a.driver === 'film' || b.driver === 'film') continue;
     const r = SPECS[a.kind].r + SPECS[b.kind].r - 0.1;
     for (const p of hubs(a)) for (const q of hubs(b)) {
       const dx = b.x + Math.sin(b.h) * q - a.x - Math.sin(a.h) * p, dz = b.z + Math.cos(b.h) * q - a.z - Math.cos(a.h) * p;
@@ -1324,8 +1324,8 @@ function step(dt: number) {
     if (c === player.car && bike) { mount(player.m.group, c); player.m.ride(dt); }
     if (c.mate) {
       const g = c.mate.group;
-      const d = seen, far = d > 150; // a dot by then: the headlamp glow is all that shows
-      g.visible = c.driver === 'ai' && !far; c.group.visible = !far || c.driver !== 'ai';
+      const d = seen, far = d > 150, manned = c.driver === 'ai' || c.driver === 'film'; // a dot by then: the headlamp glow is all that shows
+      g.visible = manned && !far; c.group.visible = !far || !manned;
       if (g.visible) { mount(g, c); c.mate.lod(camDist(c)); if (d < 70) c.mate.ride(dt); }
     }
     c.siren.forEach((m, i) => (m.material as THREE.MeshBasicMaterial).color.setHex(i ? 0x1040ff : 0xff1020).multiplyScalar(wanted && Math.sin(time.value * 14 + i * Math.PI) > 0 ? 5 : 0.3));

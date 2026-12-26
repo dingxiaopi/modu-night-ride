@@ -19,11 +19,11 @@ for (const n of Object.keys(f.SHOTS)) await f.render(n);   // 只看样张用 f.
 - 骑手沿预设路线行驶；画面来自游戏本身。
 
 ## 45 秒版《上海一夜》
-分镜在 `shanghai.js`，一部分镜头沿用 `film.js`。`CUT` 是剪辑顺序和秒数。邮轮会一直往前开，要刷新页面后最先渲染：
+分镜在 `shanghai.js`，分石库门、南京路、外滩、陆家嘴四段。`CUT` 是剪辑顺序和秒数，`convoy()` 安排车流和外卖骑手，`people()` 安排行人；片中车辆的 `driver` 设为 `film`，位置逐帧指定，不会抖。渲染前先让页面停 25 秒，等公交乘客加载完。邮轮会一直往前开，要刷新页面后最先渲染：
 ```js
 const f = await import('/scripts/film/film.js'), s = await import('/scripts/film/shanghai.js'), l = s.CUT.map((c) => c[0]);
 for (const n of ['liner', ...l.filter((n) => n !== 'liner')]) await f.render(n);
 ```
-合成：`sh scripts/film/join.sh /tmp/film film-out/我在魔都送外卖-上海一夜.mp4 washing arch nanjing market bridge clock trolley rain tunnel century liner tower last`
+合成：`sh scripts/film/join.sh /tmp/film film-out/我在魔都送外卖-上海一夜.mp4 washing chess arch nanjing crowd over traffic trolley belfry bridge liner avenue canyon summit finale`
 
 5199 端口被占用时，两个服务都加上 `FILM_PORT=5189`。
