@@ -17,3 +17,13 @@ for (const n of Object.keys(f.SHOTS)) await f.render(n);   // 只看样张用 f.
 - `film.js`：分镜和运镜，按剪辑顺序排列，`secs` 是秒数。每帧由 5 个瞬间叠成，形成动态模糊。
 - 成片只有画面：没有声音、字幕和界面。发布时请在简介里保留素材署名（见 `THIRD_PARTY.md`）。
 - 骑手沿预设路线行驶；画面来自游戏本身。
+
+## 45 秒版《上海一夜》
+分镜在 `shanghai.js`，一部分镜头沿用 `film.js`。`CUT` 是剪辑顺序和秒数。邮轮会一直往前开，要刷新页面后最先渲染：
+```js
+const f = await import('/scripts/film/film.js'), s = await import('/scripts/film/shanghai.js'), l = s.CUT.map((c) => c[0]);
+for (const n of ['liner', ...l.filter((n) => n !== 'liner')]) await f.render(n);
+```
+合成：`sh scripts/film/join.sh /tmp/film film-out/我在魔都送外卖-上海一夜.mp4 washing arch nanjing market bridge clock trolley rain tunnel century liner tower last`
+
+5199 端口被占用时，两个服务都加上 `FILM_PORT=5189`。

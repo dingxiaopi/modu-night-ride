@@ -215,6 +215,8 @@ export const SHOTS = {
   } },
 };
 
+export { bundS, by, clear, curve, extras, fly, follow, g, lens, line, mix, player, put, ride, road, scene, soft };
+
 const post = (path, name, body) => fetch(`${HOST}/${path}?name=${name}`, { method: 'POST', body }).then((r) => r.text());
 const jpeg = (q) => new Promise((r) => canvas.toBlob(r, 'image/jpeg', q));
 const BLUR = 5, SHUTTER = 0.45; // sub-frames blended per frame, and the part of the frame they span
