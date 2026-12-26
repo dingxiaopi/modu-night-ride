@@ -105,7 +105,8 @@ function drive(secs, stop) {
   for (let i = 0; i < secs * 60; i++) {
     const s = g.state, d = mission.dist, n = graph.nodes;
     if (g.tunnel) cur = -1; else if (i === 0 || cur < 0 || stuck > 59 || Math.hypot(n[cur].x - s.x, n[cur].z - s.z) > 400) cur = graph.nearest(s.x, s.z, (_, k) => d[k] < Infinity);
-    for (let k = 0; k < 6 && cur >= 0 && Math.hypot(n[cur].x - s.x, n[cur].z - s.z) < 7; k++) {
+    const narrow = (i) => i >= 0 && n[i].e.some((e) => e.w < 6); // no cutting corners in the old lanes
+    for (let k = 0; k < 6 && cur >= 0 && Math.hypot(n[cur].x - s.x, n[cur].z - s.z) < (narrow(cur) ? 2.6 : 7); k++) {
       const q = graph.next(cur, d);
       if (q < 0 || n[cur].e.some((e) => e.to === q && e.tunnel)) break;
       cur = q;
@@ -123,7 +124,7 @@ function drive(secs, stop) {
     }
     if (off > 0.08) keys.add('KeyA');
     if (off < -0.08) keys.add('KeyD');
-    const want = Math.abs(off) > 0.6 ? 4 : cur >= 0 && d[cur] < 25 ? 6 : 14;
+    const want = Math.abs(off) > 0.6 ? 4 : cur >= 0 && (d[cur] < 25 || (narrow(cur) && Math.hypot(n[cur].x - s.x, n[cur].z - s.z) < 22)) ? 5 : 14;
     if (s.v < want) keys.add('KeyW'); else if (s.v > want + 2) keys.add('Space');
     g.step(1 / 60);
     if (stop()) break;

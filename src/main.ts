@@ -13,6 +13,7 @@ import { Mirror } from './mirror';
 import { sharpOutput, steadyScale } from './screen';
 import { along, buildTunnel, inTunnel, TUNNEL } from './tunnel';
 import { dish } from './stalls';
+import { inLilong, LILONG, lilongLanes } from './lilong';
 import { NANJING, tramLine, tramNear } from './nanjing';
 import { buildRain, rain } from './rain';
 import { buildCircuit, circuit, trackPoles } from './trolley';
@@ -196,7 +197,7 @@ for (let i = 0; i < SCOOTERS; i++) {
 }
 
 const promenade = map.walks.filter((w) => w.n === NANJING); // crowded, and people leave the middle to the trams
-const pedWays = [...map.walks.filter((w) => w.k !== 'steps' && w.n !== NANJING).map((w) => ({ p: w.p, o: 0.7 })), ...Array.from({ length: 8 }, (_, k) => promenade.map((w) => ({ p: w.p, o: 4.9 + (k % 4) * 0.9 }))).flat(),
+const pedWays = [...lilongLanes().flatMap((w) => [{ p: w.p, o: 1.1 }]), ...map.walks.filter((w) => w.k !== 'steps' && w.n !== NANJING).map((w) => ({ p: w.p, o: 0.7 })), ...Array.from({ length: 8 }, (_, k) => promenade.map((w) => ({ p: w.p, o: 4.9 + (k % 4) * 0.9 }))).flat(),
   ...map.roads.filter((r) => r.w >= 7 && !r.b).map((r) => ({ p: r.p, o: r.w / 2 + 2.9 }))].filter((w) => w.p.length > 1);
 const wet = (x: number, z: number) => map.water.some((r) => {
   let c = false;
@@ -531,7 +532,7 @@ scene.add(beacon);
 /** The nearest bit of pavement: not in the road, the river or a wall. */
 function kerbside(n: (typeof graph.nodes)[number], room = 0.8) {
   const e = n.e.find((q) => !q.tunnel) ?? n.e[0], b = graph.nodes[e.to], l = Math.hypot(b.x - n.x, b.z - n.z) || 1;
-  for (const out of [e.w / 2 + 1.3, e.w / 2 + 2.4, e.w / 2 + 4]) for (const on of [4, 9, 0, 14, 19]) for (const s of [1, -1]) {
+  for (const out of [...(e.w < 6 ? [e.w / 2 - 0.6] : []), e.w / 2 + 1.3, e.w / 2 + 2.4, e.w / 2 + 4]) for (const on of [4, 9, 0, 14, 19]) for (const s of [1, -1]) {
     if (on > l + 4) continue;
     const p = { x: n.x + ((b.x - n.x) / l) * on - ((b.z - n.z) / l) * s * out, z: n.z + ((b.z - n.z) / l) * on + ((b.x - n.x) / l) * s * out };
     if (!(onRoad(p.x, p.z) || wet(p.x, p.z) || walls.resolve({ ...p }, 0.5) || street.posts({ ...p }, 0.5) || !street.clear(p.x, p.z, room))) return p;
@@ -604,6 +605,8 @@ const oneOf = (a: number[]) => a[Math.floor(Math.random() * a.length)];
 const market = new Map<number, number[]>();
 street.stalls.forEach((s, i) => { const n = graph.nearest(s.x, s.z, usable); if (n >= 0 && Math.hypot(graph.nodes[n].x - s.x, graph.nodes[n].z - s.z) < 30) market.set(n, [...(market.get(n) ?? []), i]); });
 const BROTH = ['砂锅馄饨', '桂花酒酿'];
+/** Junctions inside the old lanes: some orders go right to a stone gate. */
+const doorsteps = graph.nodes.flatMap((n, i) => (inLilong(n.x, n.z) && usable(n, i) && n.e.some((e) => e.name === LILONG) ? [i] : []));
 /** Three jobs to choose from. Distances are measured by road, so a trip never turns into an endless detour. */
 function makeOffers() {
   const near = within(graph.field(graph.nearest(me().x, me().z, usable), false), 70, 320), list: Offer[] = [];
@@ -614,7 +617,7 @@ function makeOffers() {
     let kind = wish, fits = within(reach, KINDS[kind].lo, KINDS[kind].hi);
     if (!fits.length) { kind = 'plain'; fits = within(reach, 300, 2500); }
     if (node < 0 || !fits.length) continue;
-    const drop = oneOf(fits);
+    const homes = doorsteps.filter((n) => reach[n] > KINDS[kind].lo && reach[n] < KINDS[kind].hi && n !== node), drop = homes.length && Math.random() < 0.35 ? oneOf(homes) : oneOf(fits);
     const sold = (market.get(node) ?? []).map(dish).filter((f) => BROTH.includes(f) === isSoupy(kind));
     list.push({ kind, food: sold.length ? `夜市${sold[Math.floor(Math.random() * sold.length)]}` : pickFood(kind), node, street: streetAt(node), drop, dropStreet: streetAt(drop), length: reach[drop], ...terms(kind, reach[drop]) });
   }

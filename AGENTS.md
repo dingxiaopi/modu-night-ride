@@ -16,7 +16,7 @@ npm run map                         # 重新生成 public/map.json
 ```
 线上地址是 `https://modu.aibibi.app`，用 `npm run deploy` 发布，配置在 `wrangler.jsonc`。`aibibi.app` 主域名是另一个网站，不要改动。发布前先征得所有者同意。
 
-车辆和外滩石构件用 Blender 建模：改 `scripts/vehicles/build-*.py` 或 `scripts/bund/build-bund.py`，再运行 `scripts/pack-vehicles.sh [bus|trolley|dingding|scooter|bike|bund|liner]`，成品在 `public/vehicles`、`public/city`。
+车辆和外滩石构件用 Blender 建模：改 `scripts/vehicles/build-*.py` 或 `scripts/bund/build-bund.py`，再运行 `scripts/pack-vehicles.sh [bus|trolley|dingding|scooter|bike|bund|lilong|liner]`，成品在 `public/vehicles`、`public/city`。
 
 重新转换人物需要 Blender：`Blender -b -P scripts/build-people.py -- <Rocketbox 素材目录> data/people`，再运行 `scripts/pack-people.sh` 压缩到 `public/people`。
 
@@ -40,6 +40,7 @@ npm run map                         # 重新生成 public/map.json
 | `src/stonework.ts` | 外滩老楼的立体窗套、阳台、檐口托架；海关钟楼、浦发穹顶、门廊石柱 |
 | `src/kerb.ts` | 路沿石 |
 | `src/trolley.ts` | 无轨电车的环线、架空线、线杆、车顶辫子 |
+| `src/lilong.ts` | 石库门弄堂"和安里"：把地图里真实的里弄房换成 Blender 模型（`scripts/bund/build-lilong.py`），含晾衣竿、电线、路灯、象棋摊 |
 | `src/nanjing.ts` | 南京东路：霓虹招牌、灯串、题字石、铛铛车（店名均为虚构，在 `UPRIGHT`、`WIDE`） |
 | `src/liner.ts` | 国际邮轮的舱房灯光和船名（模型见 `scripts/ships/build-liner.py`） |
 | `src/phone.ts` | 路人手里的手机和三种屏幕画面 |
@@ -101,6 +102,8 @@ npm run map                         # 重新生成 public/map.json
 
 - 贴在地面的叠加光斑，材质要设 `transparent: false`（仍用叠加混合），否则会排到不透明物体之后，画到车和人身上。
 
+- 写在一行里的着色器代码不能用 `//` 注释，后半行会被吞掉；用 `/* */`。
+
 ## 调试
 - `/?play`：跳过开始页。
 - `/?cam=x,y,z,tx,ty,tz`：固定机位，适合截图；加 `&show` 看灯光秀。等 `document.body.dataset.fps` 有值后再截。
@@ -121,6 +124,7 @@ npm run map                         # 重新生成 public/map.json
 | 外滩看陆家嘴 | `-985,4,-150,-100,190,-60` |
 | 北外滩 | `-985,4,-150,-300,120,-1500` |
 | 外白渡桥 | `-1020,4,-740,-1072,5,-812` |
+| 石库门弄堂口、弄内 | `-1337,2,-635.5,-1353,4.2,-635.6`、`-1376,1.7,-654.8,-1400,3.2,-654.9` |
 | 南京路步行街 | `-1118,2.2,-320,-1200,7,-303` |
 | 陆家嘴俯瞰 | `-60,120,60,50,40,-200` |
 

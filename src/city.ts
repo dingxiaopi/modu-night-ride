@@ -1,3 +1,4 @@
+import { buildLilong, claimLilong, lilongLanes } from './lilong';
 import { buildNanjing, NANJING } from './nanjing';
 import { buildKerbs } from './kerb';
 // Builds the static city: facades, landmarks, ground, river and street furniture.
@@ -419,6 +420,7 @@ const GLSL_NOISE = `
 export interface City { walls: Walls; /** In the water and not on a bridge. */ sunk: (x: number, z: number) => boolean; street: Street; mirror: Mirror; river: (dt: number) => void }
 
 export function buildCity(map: CityMap, scene: THREE.Scene): City {
+  claimLilong(map);
   const f = new Facades(), beacons: number[][] = [[406, 634, 268], [418, 421, 83], [575, 494, 158], [-165.5, 469, -431.5]];
   const AURORA = 520990200, CITI = 446935273; // the two riverside towers with full-height screens
   // Stepped towers are mapped as nested parts. Each part goes straight up in one shared scheme:
@@ -431,6 +433,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   }
   const relief = new Stonework(), old = map.buildings.filter((b) => b.m < 4 && b.p[0][0] < -300).map((b) => { const xs = b.p.map((p) => p[0]), zs = b.p.map((p) => p[1]); return { b, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; });
   for (const b of map.buildings) {
+    if (b.s === 'lilong') continue; // modelled house by house in lilong.ts
     const seed = (b.id % 9973) / 9973, size = Math.abs(area(b.p));
     // party walls coincide in the source data; a tiny per-building inset stops them flickering
     const ring = Facades.offset(b.p)(-0.01 - seed * 0.09);
@@ -646,6 +649,9 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   layer(strip(map.roads, 0.5), -16, 'float jw = fwidth(vU.y); c = texture2D(tPave, vW.xz / 1.1).rgb * vec3(.52, .53, .55) * (.85 + .3 * hash(vec2(floor(vU.y / 1.2), 7.))); c *= 1. - .6 * smoothstep(.015 + jw, .005, abs(fract(vU.y / 1.2) - .5) * 1.2) * smoothstep(.3, .05, jw); c = lit(c);'); // kerb
   layer(strip(map.roads, 0), -15, `vec3 as = texture2D(tAsphalt, vW.xz / 4.5).rgb; float al = dot(as, vec3(.33)), am = dot(textureLod(tAsphalt, vW.xz / 4.5, 6.).rgb, vec3(.33)); as *= mix(1., max(al, am * mix(.62, .8, noise(vW.xz * .05))) / max(al, .01), .9); // cracks sealed, only faint seams left
     c = as * (.24 + .16 * noise(vW.xz * .12)); c *= 1. - .5 * smoothstep(.55, .8, noise(vW.xz * .17)); c = lit(c); c += wet(1.15, texture2D(tAsphaltN, vW.xz / 4.5).xy - .5);`);
+  // the lanes of He'an Li: worn stone setts falling to a gutter in the middle
+  layer(strip(lilongLanes(), 0.6), -14.9, `vec2 q = vW.xz * vec2(4.6, 6.8); q.x += .5 * mod(floor(q.y), 2.); vec2 id = floor(q), e = min(fract(q), 1. - fract(q)) / vec2(4.6, 6.8), fw = fwidth(vW.xz) + 1e-4; float r = hash(id + 7.), fade = smoothstep(.09, .02, max(fw.x, fw.y)), gap = max(clamp(.5 - (e.x - .008) / fw.x, 0., 1.), clamp(.5 - (e.y - .008) / fw.y, 0., 1.)) * fade;
+    c = texture2D(tPave, vW.xz / 1.7).rgb * vec3(.5, .49, .47) * (.62 + .6 * r * fade) * (1. - .7 * gap) * (.7 + .5 * noise(vW.xz * .6)); if (vU.x < 90.) c *= mix(.5, 1., smoothstep(.04, .16, abs(vU.x))); c = lit(c); c += wet(1.1, (vec2(r, hash(id)) - .5) * .5);`);
   const lanes = map.roads.filter((r) => r.w >= 7 && !r.k.endsWith('link'));
   layer(strip(lanes, 0), -14, `if (vU.x > 90.) discard; float a = abs(vU.x);
     float dash = step(abs(mod(a, 3.3)), .14) * step(.5, a) * step(fract(vU.y / 9.), .42);
@@ -763,6 +769,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   scene.add(sky);
   { const kerbs = buildKerbs(map.roads, street.crossings, (x, z) => !map.water.some((r) => pointIn(x, z, r)), new THREE.Color(FOG), FOG_DENSITY); kerbs.traverse((o) => o.layers.set(GROUND_LAYER)); scene.add(kerbs); }
   buildNanjing(map, scene, walls, street.trunks);
+  buildLilong(scene, walls, street.lamps);
   fuse(scene);
   return { walls, sunk, street, mirror, river: buildRiver(scene) };
 }
