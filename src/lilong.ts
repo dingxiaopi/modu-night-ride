@@ -40,7 +40,11 @@ function materials() {
     // Flemish-looking courses, pale pointing, no two bricks alike; damp creeping up from the ground
     brick: local(std({ roughness: 0.9 }), 'll-brick', `{ vec3 n = abs(vM); vec2 q = vec2(n.x > n.z ? vS.z : vS.x, vS.y), c = vec2(.25, .072), id = vec2(0., floor(q.y / c.y)); q.x += .125 * mod(id.y, 2.); id.x = floor(q.x / c.x); vec2 f = fract(q / c) * c, w = fwidth(q) + 1e-4, e = min(f, c - f);
       float fade = 1. - smoothstep(.02, .07, max(w.x, w.y)), m = max(clamp(.5 - (e.x - .006) / w.x, 0., 1.), clamp(.5 - (e.y - .006) / w.y, 0., 1.)); float r = hs(id + floor(vH * 90.));
-      diffuseColor.rgb *= mix(1., .72 + .5 * r, fade); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .4, .36), m * .55 * fade); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, .82, .66), step(.8, r) * .5 * fade); ${age} }`),
+      diffuseColor.rgb *= mix(1., .72 + .5 * r, fade); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .4, .36), m * .55 * fade); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, .82, .66), step(.8, r) * .5 * fade); ${age}
+      float seep = ns(vec2(q.x * 5. + 90. * vH, q.y * .65)) * .45 + .55 * damp;
+      float moss = smoothstep(.4, .78, seep - max(0.,q.y-.25) * .42);
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.34,.48,.25), moss) * (.86 + .23 * vH);
+      diffuseColor.rgb *= 1. - .3 * smoothstep(.62,.92,seep) * fade; }`),
     tile: local(std({ roughness: 0.75 }), 'll-tile', `{ float s = length(vec2(vS.z, vS.y)), u = vS.x / .2, wu = fwidth(u), rib = mix(.5 + .5 * cos(u * 6.2832), .5, smoothstep(.3, 1., wu)), v = s / .15, wv = fwidth(v), lap = mix(smoothstep(0., .25, fract(v)), .85, smoothstep(.3, 1., wv));
       diffuseColor.rgb *= (.45 + 1.05 * rib) * (.55 + .5 * lap) * (.75 + .5 * hs(floor(vec2(u, v)))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .07, .035), smoothstep(.62, .85, ns(vS.xz * .9 + vH * 20.)) * .6); }`),
     solid: local(std({ roughness: 0.7 }), 'll-solid', age),
@@ -77,7 +81,46 @@ function washing() {
   return m;
 }
 
+/** Enamel door numbers and hand-lettered red paper share one sheet. */
+function gateDetails() {
+  const canvas = document.createElement('canvas'), c = canvas.getContext('2d')!;
+  canvas.width = 1536; canvas.height = 1152;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const planes: THREE.BufferGeometry[] = [];
+  let number = 0;
+  function panel(matrix: THREE.Matrix4, x:number, y:number, z:number, w:number, h:number, u:number, v:number, du:number, dv:number, roll=0) {
+    const g = new THREE.PlaneGeometry(w,h).rotateZ(roll).translate(x,y,z).applyMatrix4(matrix), uv=g.attributes.uv;
+    for(let j=0;j<4;j++) uv.setXY(j,(u+uv.getX(j)*du)/canvas.width,1-(v+(1-uv.getY(j))*dv)/canvas.height);
+    planes.push(g);
+  }
+  c.fillStyle='#ae2019'; c.fillRect(1152,0,384,1152);
+  c.fillStyle='#ffdb79'; c.font='bold 83px "Kaiti SC",serif';
+  ['春到人间添百福','喜临门第纳千祥'].forEach((line,i)=>[...line].forEach((ch,j)=>c.fillText(ch,1216+i*128,90+j*141)));
+  c.save(); c.translate(1472,64); c.rotate(Math.PI/4); c.fillText('福',0,0); c.restore();
+  return {
+    at(m: THREE.Matrix4) {
+      const u = number%6*192, v = Math.floor(number/6)*144;
+      number++;
+      c.fillStyle='#104586'; c.fillRect(u,v,192,144);
+      c.strokeStyle='#f7efdc'; c.lineWidth=4; c.strokeRect(u+6,v+6,180,132); c.fillStyle='#fff9e8';
+      c.font='bold 32px sans-serif'; c.fillText('和 安 里',u+96,v+32);
+      c.font='bold 86px sans-serif'; c.fillText(String(number),u+96,v+90);
+      panel(m,-1.65,2.15,8.24,.42,.30,u+1,v+1,190,142);
+      if (number%3===0 || number===1) {
+        for (const side of [-1,1]) panel(m,side*.94,1.75,8.34,.19,1.92,side===1?1154:1282,2,124,998);
+      }
+      if (number%4!==0) panel(m,.40,1.99,8.12,.33,.33,1410,2,124,124,Math.PI/4);
+    },
+    add(group: THREE.Group) {
+      const map = new THREE.CanvasTexture(canvas); map.colorSpace=THREE.SRGBColorSpace; map.anisotropy=8;
+      const obj = new THREE.Mesh(mergeGeometries(planes),new THREE.MeshBasicMaterial({map,color:0xeadbc9}));
+      obj.name = '和安里门牌与春联'; obj.layers.set(GROUND_LAYER); group.add(obj);
+    }
+  };
+}
+
 export function buildLilong(scene: THREE.Scene, walls: Walls, lamps: P2[]) {
+  const details = gateDetails();
   const mat = materials(), group = new THREE.Group(), FAR = 95; group.name = 'lilong'; scene.add(group);
   type Fin = 'brick' | 'tile' | 'solid' | 'pane';
   const get = (n: string) => { try { return vehiclePart(`lilong/${n}`); } catch { return null; } }, UP = new THREE.Vector3(0, 1, 0);
@@ -113,6 +156,7 @@ export function buildLilong(scene: THREE.Scene, walls: Walls, lamps: P2[]) {
     const end = (s: number) => new THREE.Matrix4().makeTranslation(cx, 0, cz).multiply(R).multiply(new THREE.Matrix4().makeTranslation((s * w) / 2, 0, 0)).multiply(new THREE.Matrix4().makeScale(1, 1, sz));
     lay('end', [end(1)]); lay('end', [end(-1)], true);
     for (let i = 0; i < r.n; i++) {
+      details.at(all[i]);
       const k = ri * 20 + i;
       if (!r.west) { const x = i % 2 ? 0.3 : -0.9, a = to(i, x, 5.75, -8.2), b = a.clone().add(out(-3.1)).setY(6.15); if (rnd(k) < 0.8 && ri) pole(a, b, k, 0.85); if (rnd(k + 0.3) < 0.55) stoves.push(new THREE.Matrix4().makeRotationY(turn + Math.PI).setPosition(...to(i, -0.25, 0, -8.55).toArray())); }
       if (!r.west && rnd(k + 1.7) < 0.7) cool.push({ m: new THREE.Matrix4().makeRotationY(turn + Math.PI).setPosition(...to(i, 0.05 + rnd(k) * 0.12, 3.18 + rnd(k + 2.2) * 0.12, -8.2).toArray()), c: weathered(k) });
@@ -125,6 +169,7 @@ export function buildLilong(scene: THREE.Scene, walls: Walls, lamps: P2[]) {
     // wires looped from house to house, under the eaves and along the back
     for (const [y, z, n] of [[6.6, 5.95, 2], [6.2, -8.34, 3]] as const) for (let c = 0; c < n; c++) { const pts: THREE.Vector3[] = []; for (let i = 0; i <= r.n; i++) for (const t of i < r.n ? [0, 0.5] : [0]) { const p = to(Math.min(i, r.n - 1), (i < r.n ? -2.1 : 2.1) + t * BAY, y - c * 0.09 - (t ? 0.12 + 0.2 * rnd(i * 3 + c + ri) : 0), z); pts.push(p); } sticks.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 4, 0.012, 4).toNonIndexed()); }
   });
+  details.add(group);
   // the gateway on Huqiu Road
   { const x = -1352.8, z = -635.6; lay('arch', [new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(x, 0, z).multiply(new THREE.Matrix4().makeScale(1.155, 1, 1))]);
     const c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = 768; c.height = 160; g.fillStyle = '#3a3028'; g.fillRect(0, 0, 768, 160); g.strokeStyle = '#c8a860'; g.lineWidth = 5; g.strokeRect(9, 9, 750, 142); g.fillStyle = '#f0d898'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 112px "Kaiti SC", "STKaiti", KaiTi, serif'; g.letterSpacing = '40px'; g.fillText('和安里', 404, 80); g.letterSpacing = '0px'; g.font = '700 34px Georgia, serif'; g.fillText('19', 62, 80); g.fillText('28', 706, 80);

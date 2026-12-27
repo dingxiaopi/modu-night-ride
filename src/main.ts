@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { reflectWithin, buildCity, FOG, FOG_DENSITY, GROUND_LAYER, show, time } from './city';
+import { reflectWithin, buildCity, FOG, FOG_DENSITY, GROUND_LAYER, show, time, twilight } from './city';
 import { bakeLamps, drawCarLamps, lampLit, lampShadows, type CarLamp } from './light';
 import { Graph, segDist, type CityMap, type P2 } from './nav';
 import { firstTextures, grab, onProgress, panorama } from './load';
@@ -20,6 +20,9 @@ import { buildCircuit, circuit, trackPoles } from './trolley';
 import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
 import { avatars, LIVERIES, restOfCast, loadPeople, makeCar, makePerson, SPECS, type Act, type CarKind } from './models';
+import { directions, distance, type Journey } from './guide';
+import { crossing } from './river';
+import { places, elevated, interior, approaches } from './visits';
 import './style.css';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -65,7 +68,8 @@ camera.layers.enable(GROUND_LAYER);
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) }));
 composer.setPixelRatio(1); // sized in real pixels by resize()
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 0.8);
-composer.addPass(new RenderPass(scene, camera));
+const mainPass = new RenderPass(scene, camera);
+composer.addPass(mainPass);
 composer.addPass(bloom);
 composer.addPass(sharpOutput());
 const resize = () => {
@@ -78,7 +82,16 @@ addEventListener('resize', resize);
 const sharpness = steadyScale(Math.min(devicePixelRatio, isTouch ? 1.1 : 1.5), Math.min(devicePixelRatio, isTouch ? 1.5 : 2), resize);
 resize();
 
-const { walls, sunk, street, river } = buildCity(map, scene), { lamps, signals } = street;
+const quality = $('quality') as HTMLSelectElement;
+try { quality.value = localStorage.getItem('modu-quality') ?? 'auto'; } catch {}
+if (!quality.value) quality.value = 'auto';
+sharpness.quality(quality.value);
+quality.onchange = () => {
+  sharpness.quality(quality.value);
+  try { localStorage.setItem('modu-quality', quality.value); } catch {}
+};
+
+const { walls, sunk, street, river, mirror } = buildCity(map, scene), { lamps, signals } = street;
 
 bakeLamps(renderer, lamps, map.buildings);
 lampLit(scene);
@@ -97,6 +110,8 @@ const PORTALS: { from: P2; to: P2 }[] = [
 for (const p of PORTALS.slice(0, 2)) graph.link(graph.nearest(...p.from), graph.nearest(...p.to), 7, true, false, true, '人民路隧道');
 // Start from a portal: it is certain to belong to the main network on both banks.
 const mainland = graph.field(graph.nearest(...PORTALS[0].to), true);
+const visitorGraph = new Graph(approaches, map.bounds, graph);
+const visitorReach = visitorGraph.field(graph.nearest(...PORTALS[0].to), true);
 const usable = (_: unknown, i: number) => mainland[i] < Infinity;
 const wide = (n: { e: { w: number; tunnel: boolean }[] }, i: number) => usable(n, i) && n.e.length > 1 && n.e.some((e) => e.w >= 7 && !e.tunnel);
 
@@ -205,7 +220,8 @@ const wet = (x: number, z: number) => map.water.some((r) => {
   return c;
 });
 /** On a carriageway. With `pad`, also on small streets or right at the kerb: fine to cross, not to stand on. */
-const onRoad = (x: number, z: number, pad = 0) => map.roads.some((r) => (pad > 0 || r.w >= 7) && r.p.some((b, i) => i > 0 && segDist(x, z, r.p[i - 1], b) < r.w / 2 + pad));
+const onRoad = (x: number, z: number, pad = 0) =>
+  street.roadsAt(x, z).some(({ a, b, r }) => (pad > 0 || r >= 3.5) && segDist(x, z, a, b) < r + pad);
 const waysAt = new Map<string, typeof pedWays>();
 for (const w of pedWays) for (const q of w.p) { const k = String(q), l = waysAt.get(k); if (l) l.push(w); else waysAt.set(k, [w]); }
 /** On dual carriageways the pavement line of one half can land in the lanes of the other. Such stretches are not for walking. */
@@ -220,11 +236,11 @@ function inLanes(way: P2[], k: number, side: number) {
   // the short links inside a junction can lie wholly on the carriageway: those are crossed on the zebra or not at all
   const bad = [0.1, 0.5, 0.9].every((t) => { const p = at(t); return onRoad(p.x, p.z); }) || [0.25, 0.5, 0.75].some((t) => {
     const x = a[0] + ux * l * t - uz * side, z = a[1] + uz * l * t + ux * side;
-    return map.roads.some((q) => q.w >= 7 && q.p.some((d, i) => {
-      if (!i) return false;
-      const c = q.p[i - 1], n = Math.hypot(d[0] - c[0], d[1] - c[1]) || 1;
-      return Math.abs(((d[0] - c[0]) * ux + (d[1] - c[1]) * uz) / n) > 0.75 && segDist(x, z, c, d) < q.w / 2 - 0.2;
-    }));
+    return street.roadsAt(x, z).some(({ a: c, b: d, r }) => {
+      if (r < 3.5) return false;
+      const n = Math.hypot(d[0] - c[0], d[1] - c[1]) || 1;
+      return Math.abs(((d[0] - c[0]) * ux + (d[1] - c[1]) * uz) / n) > 0.75 && segDist(x, z, c, d) < r - 0.2;
+    });
   });
   m.set(key, bad);
   return bad;
@@ -255,7 +271,7 @@ const turnBack = (p: Route) => { p.dir *= -1; p.i += p.dir; };
 /** Reaching a kerb with a zebra ahead: plan the crossing, or turn back if the walk does not continue beyond it. */
 function meetCrossing(p: Ped, tx: number, tz: number) {
   const d = Math.hypot(tx - p.x, tz - p.z) || 1, stand = 0.5 + (Math.abs(p.phase) % 1) * 1.1; // people do not all stop on one spot
-  for (const c of street.crossings) {
+  for (const c of street.crossingsAt(p.x, p.z)) {
     const dx = p.x - c.x, dz = p.z - c.z;
     if (Math.abs(dx) > 24 || Math.abs(dz) > 24) continue;
     const l = dx * c.ux + dz * c.uz, s = dz * c.ux - dx * c.uz, toward = ((tz - p.z) * c.ux - (tx - p.x) * c.uz) / d, sign = Math.sign(toward);
@@ -347,8 +363,18 @@ let yaw = -Math.PI / 2, pitch = 0.2, lastLook = -9;
 function press(code: string) {
   if (!playing) return;
   audio();
+  if (shiftOpen) { if (code === 'Escape' || code === 'KeyB') toggleShift(); return; }
+  if (mini.classList.contains('big')) { if (code === 'Escape' || code === 'KeyM') toggleMap(false); return; }
+  if (visit >= 0) {
+    if (code === 'KeyG' || code === 'Escape') leaveVisit();
+    else keys.add(code);
+    return;
+  }
+  if (code === 'KeyB' && !shopOpen && !photo) { toggleShift(); return; }
   if (code === 'KeyU' && !photo) { toggleShop(); return; }
   if (shopOpen) { if (code === 'Escape') toggleShop(false); return; }
+  if (code === 'KeyG' && !photo) { enterVisit(); return; }
+  if (code === 'KeyT') { skyMode = (skyMode + 1) % 4; say(['随夜班变化','清晨','黄昏','深夜'][skyMode],2); return; }
   if (code === 'KeyP') { togglePhoto(); return; }
   if (photo) { // the camera has the keys now
     keys.add(code);
@@ -367,35 +393,66 @@ function press(code: string) {
     if (on) say('灯光秀已关闭', 1.5);
   }
   if (code === 'KeyN' && sound) say(sound.mute() ? '已静音' : '声音已打开', 1.5);
-  if (code === 'KeyM') $('map').classList.toggle('big');
+  if (code === 'KeyM' && !photo) toggleMap(true);
+  if (code === 'Tab') changeStop();
 }
 addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && !playing && $('help')) help(false);
+  if (e.code === 'Tab' && playing && stops.length) e.preventDefault();
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (!e.repeat) press(e.code);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
 addEventListener('mousemove', (e) => {
   if (!playing || isTouch || (document.pointerLockElement !== renderer.domElement && !e.buttons)) return;
+  if (visit >= 0) { visitLook(e.movementX, e.movementY); return; }
   if (photo) { photo.yaw -= e.movementX * 0.0018; photo.pitch = clamp(photo.pitch - e.movementY * 0.0018, -1.5, 1.5); return; }
   yaw -= e.movementX * 0.0026;
   pitch = clamp(pitch + e.movementY * 0.002, -0.35, 1.2);
   lastLook = time.value;
 });
 renderer.domElement.addEventListener('click', () => { if (playing && !isTouch) void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {}); });
-let stick: Stick = { f: 0, s: 0 };
-function begin() {
-  if (isTouch) stick = touchControls({ press, release: (c) => keys.delete(c), look(dx, dy) { yaw -= dx * 0.006; pitch = clamp(pitch + dy * 0.004, -0.35, 1.2); lastLook = time.value; } });
+let stick: Stick = { f: 0, s: 0, reset() {} };
+function resetControls() {
+  keys.clear();
+  stick.reset();
 }
-$('offers').addEventListener('click', (e) => { const li = (e.target as Element).closest('li'); if (li) take([...li.parentElement!.children].indexOf(li)); });
-$('start').addEventListener('click', () => { playing = true; begin(); $('intro').remove(); audio(); say(isTouch ? '去黄色光柱处取餐，点左上角可以换单。附近有一辆电瓶车，点“上下车”骑上' : '去黄色光柱处取餐，按 1 2 3 可以换单。附近有一辆电瓶车，按 E 骑上', 6); });
+addEventListener('blur', resetControls);
+document.addEventListener('visibilitychange', resetControls);
+function begin() {
+  if (isTouch) stick = touchControls({ press, release: (c) => keys.delete(c), look(dx, dy) { if (visit >= 0) { visitLook(dx*2,dy*2); return; } yaw -= dx * 0.006; pitch = clamp(pitch + dy * 0.004, -0.35, 1.2); lastLook = time.value; } });
+}
+$('offers').addEventListener('click', (e) => {
+  const li = (e.target as Element).closest('li');
+  if (li) { take([...li.parentElement!.children].indexOf(li)); if (isTouch) $('task').classList.add('compact'); }
+});
+$('headline').onclick = () => {
+  if (mission.stage === 'pickup') $('task').classList.toggle('compact');
+  else changeStop();
+};
+function help(open: boolean) {
+  $('help').hidden = !open;
+  $('helpBtn').setAttribute('aria-expanded', String(open));
+  $(open ? 'back' : 'helpBtn').focus();
+}
+$('helpBtn').onclick = () => help(true);
+$('back').onclick = () => help(false);
+let transition = 0;
+const openingPosition = new THREE.Vector3(), openingAngle = new THREE.Quaternion();
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+$('start').addEventListener('click', () => {
+  openingPosition.copy(camera.position); openingAngle.copy(camera.quaternion);
+  transition = reduced.matches ? 0 : 1;
+  playing = true; begin(); $('intro').remove(); audio();
+  say(isTouch ? '点「上下车」骑车，点左上角换单' : '按 E 骑车，跟随黄线取餐　·　1 / 2 / 3 换单', 5);
+});
 const down = (...c: string[]) => c.some((k) => keys.has(k));
 
 // ---- photo mode: the job and the police wait while a free camera flies about
 let photo: { x: number; y: number; z: number; yaw: number; pitch: number; fov: number; snap: boolean } | null = null;
 function togglePhoto() {
   if (!photo && wanted) { say('被通缉时没空拍照', 2); return; }
-  keys.clear();
+  resetControls();
   if (photo) { photo = null; camera.fov = 62; camera.updateProjectionMatrix(); }
   else {
     const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
@@ -607,79 +664,204 @@ street.stalls.forEach((s, i) => { const n = graph.nearest(s.x, s.z, usable); if 
 const BROTH = ['砂锅馄饨', '桂花酒酿'];
 /** Junctions inside the old lanes: some orders go right to a stone gate. */
 const doorsteps = graph.nodes.flatMap((n, i) => (inLilong(n.x, n.z) && usable(n, i) && n.e.some((e) => e.name === LILONG) ? [i] : []));
+let tube: { from: P2; to: P2; hidden: THREE.Object3D[]; cars: Map<Car, number> } | null = null;
+// Allow time to dismount and walk the last stretch in the lanes.
+function quote(kind: OrderKind, length: number, drop: number) {
+  const price = terms(kind, length);
+  if (doorsteps.includes(drop)) price.limit += 12;
+  return price;
+}
 /** Three jobs to choose from. Distances are measured by road, so a trip never turns into an endless detour. */
 function makeOffers() {
-  const near = within(graph.field(graph.nearest(me().x, me().z, usable), false), 70, 320), list: Offer[] = [];
-  const kinds: OrderKind[] = ['plain', Math.random() < 0.5 ? 'rush' : 'soup', Math.random() < 0.4 ? 'far' : Math.random() < 0.5 ? 'soup' : 'rush'];
+  const [x, z] = tube?.to ?? [me().x, me().z];
+  const origin = graph.nearest(x, z, usable);
+  const local = graph.field(origin, false);
+  const near = within(local, 70, 320), list: Offer[] = [];
+  if (!near.length) near.push(...within(local, 40, 3000));
+  if (!near.length) near.push(origin);
+  const booths = near.filter((n) => market.has(n));
+  const special: OrderKind[] = ['batch', 'cake', 'far', 'soup', 'rush'];
+  const kinds: OrderKind[] = ['plain', Math.random() < 0.5 ? 'rush' : 'soup', special[mission.done % special.length]];
   for (const wish of kinds) {
-    const booths = near.filter((n) => market.has(n));
-    const node = booths.length && Math.random() < 0.5 ? oneOf(booths) : near.length ? oneOf(near) : nodeNear(40, 3000), reach = graph.field(node, true);
+    const node = booths.length && Math.random() < 0.5 ? oneOf(booths) : oneOf(near), reach = graph.field(node, true);
     let kind = wish, fits = within(reach, KINDS[kind].lo, KINDS[kind].hi);
     if (!fits.length) { kind = 'plain'; fits = within(reach, 300, 2500); }
-    if (node < 0 || !fits.length) continue;
+    if (!fits.length) continue;
     const homes = doorsteps.filter((n) => reach[n] > KINDS[kind].lo && reach[n] < KINDS[kind].hi && n !== node), drop = homes.length && Math.random() < 0.35 ? oneOf(homes) : oneOf(fits);
+    if (kind === 'batch') {
+      // One pickup, three distinct addresses on the same bank. Price and
+      // deadline are fixed before the rider chooses a different stop order.
+      const route = [drop]; let length = reach[drop];
+      while (route.length < 3) {
+        const field = graph.field(route[route.length - 1], false);
+        const choices = within(field, 160, 480).filter(i => i !== node && !route.includes(i));
+        if (!choices.length) break;
+        const to = oneOf(choices); route.push(to); length += field[to];
+      }
+      if (route.length === 3) {
+        list.push({ kind, route, food: '三份夜宵', node, street: streetAt(node), drop, dropStreet: streetAt(drop) + '等3站', length, ...quote(kind, length, drop) });
+        continue;
+      }
+      kind = 'plain';
+    }
     const sold = (market.get(node) ?? []).map(dish).filter((f) => BROTH.includes(f) === isSoupy(kind));
-    list.push({ kind, food: sold.length ? `夜市${sold[Math.floor(Math.random() * sold.length)]}` : pickFood(kind), node, street: streetAt(node), drop, dropStreet: streetAt(drop), length: reach[drop], ...terms(kind, reach[drop]) });
+    list.push({ kind, food: sold.length && kind !== 'cake' ? `夜市${sold[Math.floor(Math.random() * sold.length)]}` : pickFood(kind), node, street: streetAt(node), drop, dropStreet: streetAt(drop), length: reach[drop], ...quote(kind, reach[drop], drop) });
+  }
+  const offer = list[2];
+  if (offer && !offer.route && offer.kind !== 'cake') {
+    const { node, kind } = offer;
+    const story = kind === 'far' ? '加班餐' : kind === 'soup' ? '阿婆的馄饨' : '灯光秀夜宵';
+    const drop = kind === 'far' ? graph.nearest(412, 273, wide)
+      : kind === 'soup' ? graph.nearest(-1405, -634, usable) : graph.nearest(-1050, -250, wide);
+    const length = graph.field(node, true)[drop];
+    if (length > 230 && length < 4700) Object.assign(offer, { story, food: story, drop, length,
+      dropStreet: kind === 'far' ? '上海中心附近' : kind === 'soup' ? '和安里9号' : '外滩', ...quote(kind, length, drop) });
   }
   return list;
 }
 function aim(stage: 'pickup' | 'drop', node: number) {
+  pin = null;
   Object.assign(mission, { stage, node, dist: graph.field(node, true), street: streetAt(node) });
   beacon.position.set(graph.nodes[node].x, 0, graph.nodes[node].z);
   meet(node);
 }
+let preview: Journey[] = [], pin: (Journey & { attraction: number; arrived: boolean }) | null = null;
+const stops: number[] = [];
 /** Head for the pickup of offer `i`; the choice stays open until the food is in the box. */
 function take(i: number) {
   const o = mission.offers[i];
   if (!o || mission.stage !== 'pickup') return;
   Object.assign(mission, { taken: i, kind: o.kind, food: o.food, whole: 100 });
   aim('pickup', o.node);
+  preview = (o.route ?? [o.drop]).map(node => ({ node, dist: graph.field(node, true) }));
 }
 function nextOrder() {
+  stops.length = 0; preview = [];
+  $('task').classList.toggle('compact', isTouch);
   mission.stage = 'pickup';
   for (let k = 0; k < 5 && !(mission.offers = makeOffers()).length; k++);
   take(0);
 }
-setDown(start);
+// Stage the rider and scooter clear of the two lamp posts at the Bund.
+Object.assign(player, { x: -1061.16, z: -186.13, h: -2.07 });
+spawnCar('ebike', -1059.70, -187.25, 2.82, 'none');
 nextOrder();
+function refreshStops() {
+  preview = stops.map(node => ({ node, dist: graph.field(node, true) }));
+}
+function changeStop() {
+  if (mission.stage !== 'drop' || !stops.length || tube) return;
+  stops.push(mission.node); aim('drop', stops.shift()!); refreshStops();
+  say('先送到' + mission.street + '，倒计时继续', 2);
+}
 /** Jolts slop the soup about. */
 function spill(amount: number) {
   if (mission.stage !== 'drop' || !isSoupy(mission.kind) || amount <= 0) return;
   mission.whole = Math.max(0, mission.whole - amount * (1 - parts.box * 0.22));
   if (mission.whole > 0) return;
-  rating = review(rating, 1); streak = 0; sound?.late(); say('汤全洒了，这单赔了。去接下一单吧'); nextOrder();
+  rating = review(rating, 1); streak = 0; sound?.late(); say(mission.kind === 'cake' ? '蛋糕压坏了，下一单转弯慢一点' : '汤全洒了，这单赔了。去接下一单吧'); nextOrder();
 }
 function updateMission(dt: number) {
   const n = graph.nodes[mission.node], c = player.car;
+  if (pin && !tube) {
+    const place = places[pin.attraction];
+    const at = place ? nearby() === pin.attraction : distMe(graph.nodes[pin.node]) < 10;
+    // Keep the entrance highlighted while the rider parks and gets off.
+    if (at && place && mission.stage === 'pickup') {
+      if (!pin.arrived) say('到达' + place.name, 2);
+      pin.arrived = true;
+      return;
+    }
+    if (at || pin.arrived) {
+      pin = null;
+      say('已恢复订单导航', 2);
+    }
+  }
   if (mission.stage === 'drop') {
     mission.left -= dt;
     if (mission.left <= 0) { streak = 0; rating = review(rating, 1); sound?.late(); say('超时了，差评一个。去接下一单吧'); nextOrder(); return; }
     if (c && down('Space') && Math.abs(c.v) > 7) { spill(dt * 16); if (mission.stage !== 'drop') return; }
   }
-  if (Math.hypot(n.x - me().x, n.z - me().z) > 6 || Math.abs(c?.v ?? 0) > 9) return;
+  if ((pin && mission.stage === 'pickup') || tube || Math.hypot(n.x - me().x, n.z - me().z) > 6 || Math.abs(c?.v ?? 0) > 9) return;
+  if (walls.ray(me().x, me().z, n.x, n.z) < 1) return;
   if (mission.stage === 'pickup') {
-    const o = mission.offers[mission.taken], d = graph.field(o.drop, true)[graph.nearest(me().x, me().z, usable)], t = terms(o.kind, Number.isFinite(d) ? d : o.length);
+    const o = mission.offers[mission.taken];
     aim('drop', o.drop);
-    Object.assign(mission, { total: t.limit, left: t.limit, pay: o.pay, whole: 100 });
-    sound?.pickup(); say(isSoupy(o.kind) ? `取到${o.food}，送到${mission.street}。别急刹，会洒！` : `取到${o.food}，送到${mission.street}！`);
+    if (o.story) mission.street = o.dropStreet;
+    stops.push(...(o.route?.slice(1) ?? [])); refreshStops();
+    Object.assign(mission, { total: o.limit, left: o.limit, pay: o.pay, whole: 100 });
+    sound?.pickup();
+    if (o.story === '灯光秀夜宵') { showUntil = time.value + o.limit; showWas = true; }
+    say(o.route ? '一次取三份，共用倒计时。' + (isTouch ? '点订单标题换序' : '按 Tab 调整顺序')
+      : o.kind === 'cake' ? '生日蛋糕怕急转、急刹和碰撞，慢点骑！'
+      : o.story === '灯光秀夜宵' ? '灯光秀开场了，结束前送到外滩！'
+      : '取到' + o.food + '，送到' + mission.street + (isSoupy(o.kind) ? '。别急刹，会洒！' : '！'));
+  } else if (stops.length) {
+    aim('drop', stops.shift()!); refreshStops(); sound?.pickup();
+    say('已交付一份，还剩 ' + (stops.length + 1) + ' 站，全部送完后结算');
   } else {
     const fee = Math.round(mission.pay * goodwill(rating) * (1 + parts.phone * 0.1) * (isSoupy(mission.kind) ? 0.4 + mission.whole * 0.006 : 1) * (wetRoad() ? 1.25 : 1));
     const tip = Math.round(mission.left / 3), bonus = Math.round(mission.pay * Math.min(0.5, streak * 0.1));
     money += fee + tip + bonus;
+    shift.gross += fee + tip + bonus; shift.tips += tip; shift.delivered++;
+    if (wetRoad()) shift.wet++;
+    if (mission.kind === 'batch') shift.batches++;
     mission.done++; streak++;
+    shift.best = Math.max(shift.best, streak);
     rating = review(rating, isSoupy(mission.kind) ? 2 + mission.whole * 0.03 : 5);
     sound?.cash();
     if (c) c.hp = 100;
-    say(`送达！+¥${fee}，准时小费 ¥${tip}${bonus ? `，连续 ${streak} 单准时再加 ¥${bonus}` : ''}\n顾客：“${comment(mission.left / mission.total, isSoupy(mission.kind) ? mission.whole / 100 : 1, wetRoad(), mission.kind === 'far')}”`, 6);
+    const note = mission.kind === 'cake' ? (mission.whole > 75 ? '蜡烛还没点，蛋糕就到啦！' : '奶油有些歪了，下次慢点呀')
+      : mission.kind === 'batch' ? '三家都收到了，辛苦啦！'
+      : comment(mission.left / mission.total, isSoupy(mission.kind) ? mission.whole / 100 : 1, wetRoad(), mission.kind === 'far');
+    say('送达！+¥' + (fee + tip + bonus) + '，含小费 ¥' + tip + (bonus ? '，连单奖 ¥' + bonus : '') + '\n顾客：“' + note + '”', 6);
     nextOrder();
   }
+}
+
+// Nightly totals belong to this session. Viewing a receipt never resets a live order.
+const newShift = () => ({ seconds: 0, metres: 0, delivered: 0, gross: 0, tips: 0, fines: 0, best: 0, wet: 0, batches: 0 });
+let shift = newShift(), shiftOpen = false;
+function deduct(amount: number) { money -= amount; shift.fines += amount; }
+function toggleShift() {
+  if (!shiftOpen && (wanted || tube || Math.abs(player.car?.v ?? 0) > 2)) return say('请先脱离追捕，在地面停稳后查看账单');
+  $('finish').hidden = mission.stage !== 'pickup';
+  shiftOpen = !shiftOpen; resetControls(); $('shift').hidden = !shiftOpen;
+  if (!shiftOpen) return;
+  document.exitPointerLock?.();
+  const s = shift;
+  const rows = [
+    ['夜班时长', Math.floor(s.seconds / 60) + ' 分 ' + Math.floor(s.seconds % 60) + ' 秒'],
+    ['累计里程', (s.metres / 1000).toFixed(2) + ' km'],
+    ['完成订单', s.delivered + ' 单 · 最长连单 ' + s.best],
+    ['雨天 / 拼单', s.wet + ' 单 / ' + s.batches + ' 单'],
+    ['配送收入', '¥' + s.gross + '（含小费 ¥' + s.tips + '）'],
+    ['罚款与医疗费', '−¥' + s.fines],
+    ['当前口碑', '★ ' + rating.toFixed(2)]
+  ];
+  $('receipt').innerHTML = '<strong>净赚 ¥' + (s.gross - s.fines) + '</strong>' + rows.map(([label, amount]) => '<p>' + label + '<b>' + amount + '</b></p>').join('');
+}
+$('another').onclick = toggleShift;
+$('finish').onclick = () => {
+  if (mission.stage !== 'pickup') return;
+  shift = newShift(); streak = 0; skyMode = 0; toggleShift(); nextOrder(); say('新夜班开始，收入与改装已保留');
+};
+let skyMode = 0;
+function skyTime(dt: number) {
+  // A night lasts 24 minutes. The opening and fixed film views retain the original sky.
+  const minute = (shift.seconds / 60) % 24;
+  const automatic = minute < 12 ? 0 : Math.sin((minute - 12) * Math.PI / 6);
+  const aim = !playing || held ? 0 : [automatic, .94, -.94, 0][skyMode];
+  twilight.value += clamp(aim - twilight.value, -dt / 3, dt / 3);
+  if (!tube) daylight.intensity = .75 + Math.abs(twilight.value) * 1.25;
+  moon.intensity = .45 + Math.abs(twilight.value) * .85;
 }
 
 // ---- workshop: the job and the police wait while you shop
 let shopOpen = false;
 function toggleShop(on = !shopOpen) {
   if (on && (wanted || Math.abs(player.car?.v ?? 0) > 2)) { say(wanted ? '被通缉时不能改装' : '停稳了再改装', 2); return; }
-  shopOpen = on; keys.clear();
+  shopOpen = on; resetControls();
   $('shop').hidden = !on;
   if (on) { document.exitPointerLock?.(); drawShop(); }
 }
@@ -704,7 +886,12 @@ function moveCar(c: Car, throttle: number, steer: number, brake: boolean, dt: nu
   else if (throttle * c.v < 0) c.v += throttle * 24 * dt;
   else c.v += throttle * s.acc * power * (1 - Math.abs(c.v) / (throttle < 0 ? 12 : s.top)) * dt;
   if (!throttle) c.v *= 1 - 0.5 * dt;
-  c.h = wrap(c.h - steer * s.turn * clamp(c.v / 7, -1, 1) * (1 - 0.55 * clamp(Math.abs(c.v) / s.top, 0, 1)) * (brake ? 1.35 : 1) * dt);
+  // A short wheelbase allows tight turns at walking speed. Keep fast handling unchanged.
+  const bike = c.kind === 'ebike' && c.driver === 'player';
+  // Paddle the bike around when a wall keeps stopping it, even in reverse.
+  const pivot = bike && !brake && throttle * c.v > 0 && Math.abs(c.v) < 1.6;
+  const turn = pivot ? Math.sign(c.v) * 0.32 : clamp(c.v / (bike ? 5 : 7), -1, 1);
+  c.h = wrap(c.h - steer * s.turn * turn * (1 - 0.55 * clamp(Math.abs(c.v) / s.top, 0, 1)) * (brake ? 1.35 : 1) * dt);
   const steps = Math.max(1, Math.ceil((Math.abs(c.v) * dt) / 0.5));
   for (let i = 0; i < steps; i++) {
     c.x += (Math.sin(c.h) * c.v * dt) / steps;
@@ -859,6 +1046,7 @@ const hubs = (c: Car) => { const l = SPECS[c.kind].len / 2 - 1; return big(c) ? 
 function collideCars() {
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
     const a = cars[i], b = cars[j];
+    if (visit >= 0 && (a === player.car || b === player.car)) continue;
     const near = 6 + long(a, b);
     if (Math.abs(a.x - b.x) > near || Math.abs(a.z - b.z) > near || a.driver === 'film' || b.driver === 'film') continue;
     const r = SPECS[a.kind].r + SPECS[b.kind].r - 0.1;
@@ -902,7 +1090,7 @@ function updatePed(p: Ped, dt: number) {
     if (Math.abs(f) < SPECS[c.kind].len / 2 + 0.2 && Math.abs(s) < SPECS[c.kind].r + 0.1 && Math.abs(c.v) > 5) {
       p.down = 7;
       p.paired = false;
-      if (c.driver === 'player') { money = Math.max(0, money - 50); crime(wanted + 1, '撞倒行人'); }
+      if (c.driver === 'player') { deduct(Math.min(money, 50)); crime(wanted + 1, '撞倒行人'); }
       return;
     }
   }
@@ -1059,7 +1247,7 @@ function updatePolice(dt: number) {
   bust = close && Math.abs(player.car?.v ?? 0) < 3 ? bust + dt : Math.max(0, bust - dt * 2);
   if (bust > 1.8 && wanted < 3) { // a ticket, and on with the delivery
     const fine = Math.min(money, 30 + wanted * 40);
-    money -= fine; wanted = 0; bust = 0; crimeCooldown = 4;
+    deduct(fine); wanted = 0; bust = 0; crimeCooldown = 4;
     say(`交警开了罚单，-¥${fine}。慢点骑，外卖还得送`, 4);
   } else if (bust > 1.8) respawn('你被捕了', Math.min(money, 100 + wanted * 60));
 }
@@ -1079,7 +1267,7 @@ function respawn(title: string, fine: number) {
     const old = cars.find((c) => c.kind === 'ebike' && c.driver === 'none');
     if (old) removeCar(old);
     setDown(n);
-    money -= fine;
+    deduct(fine); streak = 0;
     wanted = bust = unseen = 0;
     nextOrder();
   });
@@ -1089,7 +1277,6 @@ function respawn(title: string, fine: number) {
 const bore = buildTunnel(scene, walls);
 lampLit(bore.group);
 const daylight = scene.children.find((o) => o instanceof THREE.HemisphereLight) as THREE.HemisphereLight;
-let tube: { from: P2; to: P2; hidden: THREE.Object3D[]; cars: Map<Car, number> } | null = null;
 /** Where the player is on the city map: under the river that is a point on the line between the two mouths. */
 function onMap() {
   const m = me();
@@ -1139,9 +1326,10 @@ const lateral = (o: { x: number; z: number }) => { const p = inTunnel(along(o), 
 
 /** Does the way to the job lead under the river from here? */
 function routeCrosses() {
+  const roads = pin ? visitorGraph : graph;
   for (let n = graph.nearest(me().x, me().z, usable), k = 0; n >= 0 && k < 10; k++) {
-    const q = graph.next(n, mission.dist);
-    if (q >= 0 && graph.nodes[n].e.some((e) => e.to === q && e.tunnel)) return true;
+    const q = roads.next(n, (pin ?? mission).dist);
+    if (q >= 0 && roads.nodes[n].e.some((e) => e.to === q && e.tunnel)) return true;
     n = q;
   }
   return false;
@@ -1166,7 +1354,9 @@ function updatePlayer(dt: number) {
   const f = clamp(+down('KeyW', 'ArrowUp') - +down('KeyS', 'ArrowDown') + stick.f, -1, 1), s = clamp(+down('KeyD', 'ArrowRight') - +down('KeyA', 'ArrowLeft') + stick.s, -1, 1);
   const g = player.m.group, c = player.car;
   if (c) {
+    const previous = c.h;
     moveCar(c, f, s, down('Space'), dt);
+    if (mission.kind === 'cake' && Math.abs(c.v) > 6) spill(Math.max(0, Math.abs(wrap(c.h - previous) * c.v) - 6 * dt) * 1.7);
     streetHits(c);
     player.x = c.x; player.z = c.z;
     g.visible = c.kind === 'ebike';
@@ -1196,6 +1386,114 @@ function updatePlayer(dt: number) {
   player.m.move(sp, dt);
   g.position.set(player.x, 0, player.z);
   g.rotation.set(0, player.h, 0);
+}
+
+// ---- Optional visits between jobs. The road simulation keeps its own
+// coordinates while the camera follows the passenger or the upper deck.
+let visit = -1, travel = 0, speed = 0, offset = 0, pan = 0, tilt = 0;
+const rooms = new Map<number, THREE.Scene>(), road = [elevated(map,false), elevated(map,true)];
+const explore = $('explore'), visitButton = explore.querySelector('button')!, detail = explore.querySelector('span')!;
+const nearby = () => places.findIndex(p => distMe(p) < p.radius && walls.ray(me().x, me().z, p.x, p.z) === 1);
+const action = (s: string) => (isTouch ? '' : 'G · ') + s;
+function visitPrompt() {
+  if (visit >= 0) return;
+  const i = nearby();
+  explore.hidden = !playing || i < 0 || !!tube || !!photo || wanted > 0 || mission.stage !== 'pickup';
+  if (explore.hidden) return;
+  detail.textContent = Math.abs(player.car?.v ?? 0) > 2 ? '请先停稳'
+    : i >= 4 && player.car ? '请先下车' : i < 2 && crossing.busy ? '等待邮轮通过' : '';
+  visitButton.textContent = action((i < 2 ? '乘船 · ' : i < 4 ? '驶上' : '进入') + places[i].name);
+}
+visitButton.onclick = () => visit < 0 ? enterVisit() : leaveVisit();
+function enterVisit() {
+  const i = nearby();
+  if (i < 0 || wanted || tube || mission.stage !== 'pickup') return;
+  if (Math.abs(player.car?.v ?? 0) > 2) return say('请先停稳',2);
+  if (i < 2 && crossing.busy) return say('邮轮正在通过，稍后再登船',3);
+  if (i < 2 && player.car && player.car.kind !== 'ebike') return say('请下车后登船，轮渡可携带电瓶车');
+  if (i >= 2 && i < 4 && (!player.car || big(player.car) || player.car.kind === 'ding')) return say('骑上电瓶车或驾驶小汽车上高架');
+  if (i >= 4 && player.car) return say('下车后可以进门参观',2);
+  visit = i; travel = offset = pan = tilt = speed = 0;
+  if (player.car) player.car.v = 0;
+  resetControls(); document.exitPointerLock?.(); transition = 0; pin = null;
+  document.body.classList.add('exploring');
+  explore.hidden = false; beacon.visible = false;
+  if (i < 2) {
+    crossing.phase = 0; crossing.back = i === 1;
+    player.m.group.visible = false;
+    if (player.car) player.car.group.visible = false;
+    visitButton.textContent = action('直接靠岸');
+  } else if (i < 4) {
+    visitButton.textContent = action('返回入口');
+  } else {
+    document.body.classList.add('inside');
+    if (!rooms.has(i)) rooms.set(i,interior(i));
+    mainPass.scene = rooms.get(i)!;
+    camera.position.set(0,1.63,3.8);
+    visitButton.textContent = action('出门');
+    detail.textContent = places[i].name + (isTouch ? ' · 滑动参观' : ' · WASD 参观');
+  }
+}
+function leaveVisit(arrived = false) {
+  if (visit < 0) return;
+  const i = visit;
+  visit = -1; resetControls(); document.exitPointerLock?.();
+  mainPass.scene = scene; beacon.visible = true;
+  document.body.classList.remove('inside','exploring');
+  if (i < 2 || (i < 4 && arrived)) {
+    const to = places[i ^ 1], p = me();
+    p.x = to.x; p.z = to.z; p.h = i % 2 ? -1.2 : 1.9;
+    if (player.car) {
+      const c = player.car;
+      c.group.visible = true;
+      c.v = 0; c.ph = c.h; walls.resolve(c,SPECS[c.kind].r); street.posts(c,SPECS[c.kind].r);
+      player.x = c.x; player.z = c.z;
+    }
+    ashore(p); yaw = p.h + Math.PI;
+    if (i < 2) {
+      crossing.phase = 1; river(0); crossing.phase = -1;
+      player.m.group.visible = true;
+    }
+    nextOrder();
+    say(i < 2 ? '轮渡到岸 · ' + (i ? '浦西' : '浦东') : '已驶离延安高架',3);
+  }
+  visitPrompt();
+}
+function visitLook(dx:number,dy:number) {
+  pan -= dx * .003; tilt = clamp(tilt - dy * .003, -.85,.85);
+}
+function visitView(dt:number) {
+  const forward = clamp(+down('KeyW','ArrowUp') - +down('KeyS','ArrowDown') + stick.f,-1,1);
+  const steer = clamp(+down('KeyD','ArrowRight') - +down('KeyA','ArrowLeft') + stick.s,-1,1);
+  if (visit >= 4) {
+    const p=camera.position, v=dt*2.25;
+    p.x=clamp(p.x+v*(steer*Math.cos(pan)-forward*Math.sin(pan)),-2.5,2.5);
+    p.z=clamp(p.z-v*(steer*Math.sin(pan)+forward*Math.cos(pan)),-1.48,4.46);
+    camera.rotation.set(tilt,pan,0,'YXZ'); return;
+  }
+  if (visit < 2) {
+    travel += dt / 34; crossing.phase = Math.min(1,travel);
+    const p=crossing.position, a=pan + (visit ? .45 : 2.68) + travel*.44;
+    camera.position.set(p.x+Math.sin(a)*36,14+tilt*10,p.z+Math.cos(a)*36);
+    camera.lookAt(p.x,7,p.z);
+    detail.textContent = (visit ? '驶往浦西' : '驶往浦东') + ' · ' + Math.ceil(34*(1-travel)) + ' 秒';
+    if (travel >= 1) leaveVisit(true);
+    return;
+  }
+  const path=road[visit-2], length=path.getLength(), car=player.car!;
+  speed = clamp(speed + dt*(down('Space') ? -21 : forward*8 - 1.1),0,SPECS[car.kind].top);
+  travel += dt*speed; shift.metres += dt*speed;
+  const t=clamp(travel/length,0,1), p=path.getPointAt(t), dir=path.getTangentAt(t);
+  offset = clamp(offset + dt*steer*Math.min(4,speed*.45),-1.15,1.15);
+  p.x -= dir.z*offset; p.z += dir.x*offset;
+  car.group.position.copy(p); car.group.rotation.set(0,Math.atan2(dir.x,dir.z),0);
+  if (car.kind === 'ebike') mount(player.m.group,car);
+  const chase = dir.clone().applyAxisAngle(new THREE.Vector3(0,1,0),pan);
+  camera.position.copy(p).addScaledVector(chase,car.kind==='ebike'?-5:-8);
+  camera.position.y += 3.1+tilt*2;
+  camera.lookAt(p.x,p.y+1.2,p.z);
+  detail.textContent='延安高架 · ' + Math.round(speed*3.6) + ' km/h · 剩 ' + Math.max(0,Math.ceil(length-travel)) + ' 米';
+  if (t >= 1) leaveVisit(true);
 }
 
 // ---- camera
@@ -1233,36 +1531,132 @@ const mx = (x: number) => (x - map.bounds.minX) * S, mz = (z: number) => (z - ma
   for (const r of map.roads) { poly(r.p, false); g.lineWidth = Math.max(1.5, r.w * S * 0.7); g.stroke(); }
 }
 const mini = $('map') as HTMLCanvasElement, mg = mini.getContext('2d')!;
-function drawMap() {
-  const big = mini.classList.contains('big'), w = (mini.width = big ? 1000 : 230), h = (mini.height = big ? 620 : 230), m = onMap(), k = big ? 0.5 : 1.25;
+function toggleMap(big: boolean) {
+  if (!playing || photo || shopOpen || shiftOpen || visit >= 0) return;
+  mini.classList.toggle('big', big);
+  $('mapbar').hidden = !big;
+  if (big) { document.exitPointerLock?.(); resetControls(); }
+  hudTimer = 0;
+}
+$('closeMap').onclick = () => toggleMap(false);
+$('clearPin').onclick = () => { pin = null; toggleMap(false); };
+mini.onclick = (event) => {
+  if (!mini.classList.contains('big')) return toggleMap(true);
+  const b = mini.getBoundingClientRect();
+  const x = ((event.clientX - b.left) / b.width - 0.5) * 2000 / S;
+  const z = ((event.clientY - b.top) / b.height - 0.5) * 1240 / S;
+  let attraction = -1, best = 52;
+  places.forEach((p,i) => { const d=distance(p,{x,z}); if (d<best) { best=d; attraction=i; } });
+  pinPoint(x,z,attraction);
+};
+const destinations = $('destinations') as HTMLSelectElement;
+places.forEach((p,i) => destinations.add(new Option(p.name,String(i))));
+destinations.onchange = () => {
+  if (!destinations.value) return;
+  const i = Number(destinations.value);
+  destinations.value = '';
+  pinPoint(places[i].x,places[i].z,i);
+};
+function pinPoint(x:number,z:number,attraction:number) {
+  const point = places[attraction] ?? {x,z};
+  const node = attraction < 0 ? graph.nearest(x, z, usable)
+    : visitorGraph.nearest(point.x, point.z, (_, i) => Number.isFinite(visitorReach[i]));
+  if (node < 0 || (attraction < 0 && distance(graph.nodes[node], { x, z }) > 135)) { say('请选择附近有道路的地点'); toggleMap(false); return; }
+  pin = { node, dist: visitorGraph.field(node, true), attraction, arrived: false };
+  toggleMap(false);
+  say('导航到' + (places[attraction]?.name ?? streetAt(node)) + (mission.stage === 'drop' ? '，送餐仍在计时' : ''), 3);
+}
+function drawMap(first: number, direct: boolean) {
+  const roads = pin ? visitorGraph : graph;
+  const big = mini.classList.contains('big'), w = big ? 1000 : 230, h = big ? 620 : 230, m = onMap(), k = big ? 0.5 : 1.25;
+  if (mini.width !== w || mini.height !== h) { mini.width = w; mini.height = h; }
+  mg.resetTransform();
   mg.fillStyle = '#23272f'; mg.fillRect(0, 0, w, h);
   mg.translate(w / 2, h / 2);
   if (!big) mg.rotate(yaw);
   mg.scale(k, k);
   if (big) mg.translate(-base.width / 2, -base.height / 2); else mg.translate(-mx(m.x), -mz(m.z));
   mg.drawImage(base, 0, 0);
-  mg.strokeStyle = '#ffc21a'; mg.lineWidth = 4 / k; mg.lineJoin = 'round'; mg.beginPath(); mg.moveTo(mx(m.x), mz(m.z));
-  let n = graph.nearest(m.x, m.z, usable), prev = -1;
-  for (let i = 0; n >= 0 && i < 900; i++) {
-    const q = graph.nodes[n], jump = prev >= 0 && graph.nodes[prev].e.some((e) => e.to === n && e.tunnel);
-    if (jump) mg.moveTo(mx(q.x), mz(q.z)); else mg.lineTo(mx(q.x), mz(q.z));
-    prev = n; n = graph.next(n, mission.dist);
+  if (big) {
+    $('clearPin').hidden = !pin;
+    $('mapnote').textContent = pin ? '蓝线 · 自定义导航' : '点击导航　◆ 可互动　虚线 · 后续配送';
+    const occupied: { x: number; z: number }[] = [];
+    for (const [x,z,label] of [[-1260,-625,'和安里'],[-1250,-310,'南京东路'],[-950,-90,'外滩'],[-165,-432,'东方明珠'],[210,-50,'陆家嘴'],[412,273,'上海中心'],[572,158,'环球金融中心'],[-600,60,'黄 浦 江'],[-1070,-780,'外白渡桥'],[-260,630,'人民路隧道']] as const) {
+      mg.font = 'bold 38px sans-serif'; mg.textAlign = 'center';
+      mg.strokeStyle = '#101626'; mg.lineWidth = 9; mg.lineJoin = 'round';
+      mg.strokeText(label, mx(x), mz(z)); mg.fillStyle = '#fff3d6'; mg.fillText(label, mx(x), mz(z));
+      occupied.push({x,z});
+    }
+
+    const icon = (x: number, z: number, label: string, color: string) => {
+      if (Math.abs(x) > 1370 || Math.abs(z) > 825 || occupied.some(p => distance(p, {x,z}) < (label === 'P' ? 385 : 212))) return;
+      occupied.push({x,z}); mg.fillStyle = color; mg.beginPath(); mg.arc(mx(x), mz(z), 19, 0, 7); mg.fill();
+      mg.fillStyle = '#101626'; mg.font = 'bold 25px sans-serif'; mg.fillText(label, mx(x), mz(z)+9);
+    };
+    for (const p of places) {
+      const x=mx(p.x), z=mz(p.z);
+      occupied.push(p);
+      mg.fillStyle='#68f1ce'; mg.strokeStyle='#102637'; mg.lineWidth=5;
+      mg.beginPath(); mg.moveTo(x,z-17); mg.lineTo(x+14,z); mg.lineTo(x,z+17); mg.lineTo(x-14,z); mg.closePath(); mg.fill(); mg.stroke();
+    }
+    for (const s of street.stalls) icon(s.x, s.z, '食', '#ffbb72');
+    for (const s of street.lots) icon(s.x, s.z, 'P', '#8dc6ec');
   }
-  mg.stroke();
+  function route(n: number, leg: Journey, color: string, dashed: boolean) {
+    mg.strokeStyle = color; mg.lineWidth = (dashed ? 3 : 4) / k; mg.lineJoin = 'round';
+    mg.setLineDash(dashed ? [10/k,6/k] : []);
+    mg.beginPath();
+    if (!dashed) mg.moveTo(mx(m.x), mz(m.z));
+    for (let i = 0; n >= 0 && i < graph.nodes.length; i++) {
+      const q = roads.nodes[n];
+      mg.lineTo(mx(q.x), mz(q.z));
+      n = roads.next(n, leg.dist);
+    }
+    mg.stroke(); mg.setLineDash([]);
+  }
+  const active = pin ?? mission;
+  if (big && !pin) {
+    let n = mission.node;
+    for (const leg of preview) { route(n, leg, '#ffb879', true); n = leg.node; }
+  }
+  route(direct ? -1 : first, active, pin ? '#53d3ff' : '#ffc21a', false);
   const dot = (x: number, z: number, r: number, c: string) => { mg.fillStyle = c; mg.beginPath(); mg.arc(mx(x), mz(z), r / k, 0, 7); mg.fill(); };
   for (const p of PORTALS) dot(p.from[0], p.from[1], 5, '#5ad0ff');
   for (const c of cars) if (c.driver === 'cop') dot(c.x, c.z, 5, Math.sin(time.value * 12) > 0 ? '#ff3040' : '#4070ff'); else if (c.kind === 'ebike' && c.driver === 'none') dot(c.x, c.z, 4, '#7dff8a');
-  const t = graph.nodes[mission.node];
-  dot(t.x, t.z, 7, '#ffc21a');
+  if (big && !pin) preview.forEach(({node}, i) => {
+    const v = graph.nodes[node];
+    dot(v.x, v.z, 10, '#ffbc7e'); mg.fillStyle = '#101525'; mg.font = 'bold 28px sans-serif';
+    mg.fillText(String(i + 1), mx(v.x), mz(v.z) + 10);
+  });
+  const t = (pin && places[pin.attraction]) || graph.nodes[active.node];
+  if (pin && places[pin.attraction]) {
+    const n = direct ? m : roads.nodes[pin.node];
+    mg.beginPath(); mg.moveTo(mx(n.x),mz(n.z)); mg.lineTo(mx(t.x),mz(t.z)); mg.stroke();
+  }
+  dot(t.x, t.z, 7, pin ? '#53d3ff' : '#ffc21a');
   mg.translate(mx(m.x), mz(m.z)); mg.rotate(-m.h + Math.PI); mg.scale(1 / k, 1 / k);
   mg.fillStyle = '#fff'; mg.beginPath(); mg.moveTo(0, -9); mg.lineTo(6, 7); mg.lineTo(0, 3); mg.lineTo(-6, 7); mg.fill();
 }
 let hudTimer = 0, lastSave = '', lastMenu = '';
 function updateHud(dt: number) {
   if ((hudTimer -= dt) > 0) return;
+  visitPrompt();
   hudTimer = 0.05;
-  drawMap();
-  const c = player.car, spot = onMap(), i = graph.nearest(spot.x, spot.z, usable), d = mission.dist[i];
+  const active = pin ?? mission, spot = onMap(), c = player.car;
+  const pos = tube ? { x: tube.to[0], z: tube.to[1] } : spot;
+  const roads = pin ? visitorGraph : graph;
+  const nav = directions(roads, pos, active, c ? spot.h : yaw + Math.PI, walls);
+  const place = pin && places[pin.attraction];
+  const last = !!place && !tube && distance(pos, place) <= 24 && walls.ray(pos.x, pos.z, place.x, place.z) === 1;
+  const remain = last && place ? distance(pos,place) : nav.metres + (place ? distance(place,roads.nodes[active.node]) : 0);
+  const d = Math.round(remain + (tube ? Math.max(0, TUNNEL.len - along(me())) : 0));
+  const i = graph.nearest(pos.x, pos.z, usable);
+  drawMap(nav.first, last);
+  const guide = $('guide');
+  guide.classList.toggle('custom', !!pin);
+  const hint = tube ? '↑ 沿隧道直行' : last ? '前往蓝点' : nav.hint;
+  guide.textContent = pin?.arrived && place ? '◎ 已到达 ' + place.name
+    : pin ? (place?.name ?? streetAt(pin.node)) + ' · ' + d + ' 米　' + hint.replace('黄线', '蓝线') : hint;
   $('stars').textContent = '★'.repeat(wanted) + '☆'.repeat(5 - wanted);
   $('stars').classList.toggle('hot', wanted > 0);
   $('money').textContent = `¥${money}`;
@@ -1273,8 +1667,10 @@ function updateHud(dt: number) {
   $('street').textContent = tube ? `人民路隧道，距出口 ${Math.max(0, Math.round(TUNNEL.len - along(me())))} 米` : graph.nodes[i].e.find((e) => e.name)?.name ?? '';
   const K = KINDS[mission.kind], soup = isSoupy(mission.kind);
   $('kind').textContent = K.label; $('kind').style.background = K.color;
-  $('job').textContent = mission.stage === 'pickup' ? `取餐：${mission.food}（${mission.street}，${Math.round(d)} 米）`
-    : `送餐：${mission.street}，${Math.round(d)} 米，剩 ${Math.ceil(mission.left)} 秒${soup ? `，汤还剩 ${Math.ceil(mission.whole)}%` : ''}`;
+  const stop = stops.length ? ' · 余 ' + (stops.length + 1) + ' 站' + (isTouch ? '（点此换序）' : '（Tab 换序）') : '';
+  const rem = pin ? '' : '，' + d + ' 米';
+  $('job').textContent = mission.stage === 'pickup' ? '取餐 · ' + mission.food + '（' + mission.street + rem + '）'
+    : '送往 ' + mission.street + rem + ' · ' + Math.ceil(mission.left) + ' 秒' + (soup ? ' · 完好 ' + Math.ceil(mission.whole) + '%' : '') + stop;
   $('clock').style.transform = `scaleX(${mission.stage === 'drop' ? clamp(mission.left / mission.total, 0, 1) : 0})`;
   const menu = mission.stage === 'pickup' ? mission.offers.map((o, k) => `<li class="${k === mission.taken ? 'on' : ''}"><b>${k + 1}</b><em style="color:${KINDS[o.kind].color}">${KINDS[o.kind].label}</em>${o.food} → ${o.dropStreet}<span>${(o.length / 1000).toFixed(1)} 公里 · ${o.limit} 秒 · ¥${o.pay}</span></li>`).join('') : '';
   if (menu !== lastMenu) { lastMenu = menu; $('offers').innerHTML = menu; }
@@ -1287,12 +1683,16 @@ function updateHud(dt: number) {
 // ---- main loop
 const shot = params.get('cam')?.split(',').map(Number); // ?cam=x,y,z,tx,ty,tz for fixed views
 function step(dt: number) {
-  updateTunnel(dt);
+  if (!shiftOpen && !shopOpen && !photo) updateTunnel(dt);
   time.value += dt;
   const ridden = player.car, health = ridden?.hp ?? 0;
-  if (photo || shopOpen) { /* the job, the police and the rider wait */ }
+  if (playing && !photo && !shopOpen && !shiftOpen) {
+    shift.seconds += dt;
+    if (visit < 0) shift.metres += (player.car ? Math.abs(player.car.v) : walking) * dt;
+  }
+  if (photo || shopOpen || shiftOpen || visit >= 0) { /* the job, the police and the rider wait */ }
   else if (playing) { updatePlayer(dt); updatePortals(); updateMission(dt); updateGreeters(dt); updatePolice(dt); }
-  else player.m.move(0, dt), player.m.group.position.set(player.x, 0, player.z), player.m.group.rotation.set(0, player.h, 0);
+  else player.m.move(0, dt, !shot && time.value % 12 < 5 ? 'text' : 'idle'), player.m.group.position.set(player.x, 0, player.z), player.m.group.rotation.set(0, player.h, 0);
   for (const c of cars) if (c.driver === 'ai') { if (!tube) driveAI(c, dt); } else if (c.driver === 'none') {
     moveCar(c, 0, 0, true, dt);
     if (c.kind === 'ding' && distMe(c) > 120) { const k = tramNear(c.x, c.z), a = tramLine()[k], b = tramLine()[(k + 2) % tramLine().length]; Object.assign(c, { x: a[0], z: a[1], h: Math.atan2(b[0] - a[0], b[1] - a[1]), v: 0, leg: k, driver: 'ai', hp: 100 }); }
@@ -1319,7 +1719,12 @@ function step(dt: number) {
     c.group.rotation.set(c.group.rotation.x + ((bike ? 0 : -acc * 0.0028) - c.group.rotation.x) * k, c.h, c.group.rotation.z + (roll - c.group.rotation.z) * k);
     if (c.kind === 'trolley') { const had = c.wired; c.wired = trackPoles(c.group, c.v, dt); if (c === player.car && had && !c.wired) say('辫子脱线了，改用电瓶慢慢开', 3); }
     if (c.brake) c.brake.visible = c.driver !== 'none' && (acc < -2.5 || Math.abs(c.v) < 0.4);
-    const seen = camDist(c), small = seen > 110; // from the camera, which photo mode takes far from the player
+    const elevatedRide = c === player.car && (visit === 2 || visit === 3);
+    if (elevatedRide) {
+      c.spin += speed * dt / (bike ? 0.235 : 0.335);
+      if (c.brake) c.brake.visible = down('Space') || speed < .4;
+    }
+    const seen = camDist(c), small = !elevatedRide && seen > 110; // from the camera, which photo mode takes far from the player
     c.wheels.forEach((w, i) => { w.visible = !small; if (small) return; w.rotation.y = i < 2 ? c.steer : 0; w.children[0].rotation.x = c.spin; });
     if (c === player.car && bike) { mount(player.m.group, c); player.m.ride(dt); }
     if (c.mate) {
@@ -1348,24 +1753,43 @@ function carLamps() {
 }
 /** Advance and draw one frame, from a fixed `view` (x, y, z, target) if given. */
 function tick(dt: number, view = shot) {
+  if (visit >= 4) { shift.seconds += dt; visitView(dt); composer.render(); return; }
   step(dt);
+  skyTime(dt);
+  river(dt);
   if (view) { camera.position.set(view[0], view[1], view[2]); camera.lookAt(view[3], view[4], view[5]); }
+  else if (visit >= 0) visitView(dt);
   else if (photo) flyCamera(photo, dt);
-  else updateCamera(dt);
-  const eye = view || photo ? camera.position : me();
+  else if (!playing) {
+    const sway = reduced.matches ? 0 : Math.sin(time.value * 0.22) * 0.055;
+    const narrow = camera.aspect < 1, a = 0.11 + sway, d = narrow ? 5 : 3.85;
+    const x = player.x - d * Math.cos(a), z = player.z - d * Math.sin(a);
+    const angle = a - (narrow ? 0.19 : 0.48);
+    camera.position.set(x, 1.04, z);
+    camera.lookAt(x + Math.cos(angle) * 10, narrow ? 3.1 : 2.49, z + Math.sin(angle) * 10);
+  } else {
+    updateCamera(dt);
+    if (transition > 0) {
+      transition = Math.max(0, transition - dt * 1.25);
+      const f = THREE.MathUtils.smoothstep(transition, 0, 1);
+      camera.position.lerp(openingPosition, f); camera.quaternion.slerp(openingAngle, f);
+    }
+  }
+  const eye = view || photo || visit >= 0 ? camera.position : me();
   street.update(eye.x, eye.z, dt);
   updateStalls(dt, eye);
   updateCast();
-  river(dt);
   updateHud(dt);
   updateShow(dt);
   updateWeather(dt);
+  let shore = 999;
+  for (const v of street.views) shore = Math.min(shore, camDist(v));
+  mirror.tune(shore, quality.value, !!photo || !!view || !playing || visit >= 0);
   if (sound) {
     const c = player.car, cop = Math.min(...cars.filter((q) => q.driver === 'cop').map(distMe), 999);
-    let shore = 999;
-    for (const v of street.views) shore = Math.min(shore, Math.hypot(v.x - me().x, v.z - me().z));
+
     sound.update({
-      drive: c && { v: c.v, type: c.kind === 'ebike' ? 'bike' : ['ev', 'm3', 'my', 'trolley', 'ding'].includes(c.kind) ? 'electric' : 'petrol', skid: c.kind !== 'ebike' && down('Space') && Math.abs(c.v) > 6 },
+      drive: c && { v: visit === 2 || visit === 3 ? speed : c.v, type: c.kind === 'ebike' ? 'bike' : ['ev', 'm3', 'my', 'trolley', 'ding'].includes(c.kind) ? 'electric' : 'petrol', skid: c.kind !== 'ebike' && down('Space') && Math.abs(c.v) > 6 },
       walk: c ? 0 : walking, siren: wanted ? clamp(1 - cop / 180, 0, 1) : 0, river: clamp(1 - shore / 130, 0, 1), rain: rain.value,
       bells: 1 / (1 + (Math.hypot(me().x - CUSTOM_HOUSE[0], me().z - CUSTOM_HOUSE[1]) / 190) ** 2),
     }, dt);
@@ -1456,7 +1880,7 @@ if (params.has('play') || shot) { playing = !shot; $('intro').remove(); if (play
 if (shot) beacon.visible = false;
 if (shot) document.body.classList.add('shot');
 if (import.meta.env.DEV) {
-  Object.assign(window, { game: { get standins() { return holders.filter((h) => h.m.name !== h.m.wanted).length; }, get tunnel() { if (!tube) return null; const p = inTunnel(along(me()) + 10, 2.3); return p; }, sharpness, rainy(on: boolean | null) { rainForced = on; if (on !== null) rain.value = +on; }, take, spill, parts, toggleShop, get rating() { return rating; }, set money(v: number) { money = v; }, scene, player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
+  Object.assign(window, { game: { get standins() { return holders.filter((h) => h.m.name !== h.m.wanted).length; }, get tunnel() { if (!tube) return null; const p = inTunnel(along(me()) + 10, 2.3); return p; }, sharpness, rainy(on: boolean | null) { rainForced = on; if (on !== null) rain.value = +on; }, take, quote, spill, parts, toggleShop, get rating() { return rating; }, set money(v: number) { money = v; }, scene, player, cars, peds, officers, street, walkLeft, mission, graph, walls, keys, step, tick, spawnCar, toggleCar, crime, renderer, composer, camera, beacon, hold() { held = true; }, show(on: boolean | null) { showForced = on; }, calm() { wanted = bust = unseen = 0; }, view(y: number, p: number) { yaw = y; pitch = p; lastLook = time.value; },
     get state() { return { x: me().x, z: me().z, h: me().h, v: player.car?.v ?? 0, wanted, money, portalArmed, cops: cars.filter((c) => c.driver === 'cop').length }; } } });
 }
 requestAnimationFrame(frame);

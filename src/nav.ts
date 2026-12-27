@@ -22,7 +22,12 @@ export class Graph {
   nodes: GNode[] = [];
   private ids = new Map<string, number>();
 
-  constructor(roads: Way[], bounds: CityMap['bounds']) {
+  constructor(roads: Way[], bounds: CityMap['bounds'], base?: Graph) {
+    // A navigation overlay can add footpaths without changing traffic or order generation.
+    if (base) {
+      this.ids = new Map(base.ids);
+      this.nodes = base.nodes.map(n => ({ ...n, e: n.e.slice() }));
+    }
     const inside = (p: P2) => p[0] > bounds.minX + 8 && p[0] < bounds.maxX - 8 && p[1] > bounds.minZ + 8 && p[1] < bounds.maxZ - 8;
     for (const r of roads) {
       for (let i = 1; i < r.p.length; i++) {
@@ -103,7 +108,12 @@ export class Graph {
   }
   next(i: number, dist: Float64Array) {
     let best = -1;
-    for (const e of this.nodes[i].e) if (dist[e.to] < dist[best < 0 ? i : best]) best = e.to;
+    // A long link may end closer to the goal yet be a detour.
+    let cost = Infinity;
+    for (const e of this.nodes[i].e) if (dist[e.to] < dist[i] && dist[e.to] + e.len < cost) {
+      cost = dist[e.to] + e.len;
+      best = e.to;
+    }
     return best;
   }
 }

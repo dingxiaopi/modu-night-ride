@@ -169,6 +169,9 @@ function cruise(L: number, W: number, glow: number, second: number, body: number
   return h.build();
 }
 
+/** An optional passenger trip fixes the ferry phase until disembarkation. */
+export const crossing = { phase: -1, back: false, position: new THREE.Vector3(), busy: false };
+
 function ferry() {
   const h = new Hull(), L = 34, W = 10.5, deck = plan(L, W, 0, 0.2, 0.55);
   h.skin('solid', grow(deck, 0.88, 0.96), 0, deck, 1.7, 0x14508c); h.lid(deck, 1.7, 0x4c5a58); h.skin('solid', deck, 1.7, deck, 2.5, 0xeef0f2);
@@ -259,8 +262,11 @@ export function buildRiver(scene: THREE.Scene) {
     const trip = 130, rest = 24, u0 = clock % (trip + rest), gap = (cross - liner.s) * liner.dir;
     // the captain waits at the pier until the liner has gone by
     if (!(u0 > trip + rest - 3 && gap > -LINER.len / 2 - 60 && gap < LINER.len / 2 + 60 + trip * liner.v)) clock += dt;
+    crossing.busy = Math.abs(gap) < LINER.len / 2 + 125;
+    if (crossing.phase >= 0) clock = crossing.phase * trip + (crossing.back ? rest + trip : 0);
     const u = clock % (2 * (trip + rest)), back = u > trip + rest, t = Math.min(1, (u - (back ? trip + rest : 0)) / trip), e = t * t * (3 - 2 * t);
     boat.position.lerpVectors(back ? B : A, back ? A : B, e);
+    crossing.position.copy(boat.position);
     boat.rotation.y = Math.atan2(B.x - A.x, B.z - A.z) + (back ? Math.PI : 0);
     boat.rotation.z = Math.sin(time.value * 0.9) * 0.008;
     (foam.material as THREE.ShaderMaterial).uniforms.v.value = 4 * t * (1 - t);

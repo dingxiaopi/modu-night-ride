@@ -20,6 +20,8 @@ import { buildStreet, type Street } from './street';
 export { GROUND_LAYER };
 export const FOG = new THREE.Color(0x141a30);
 export const FOG_DENSITY = 0.00055;
+/** Amber western twilight, cool blue hour and the first light over Pudong. */
+export const twilight = { value: 0 };
 export const time = { value: 0 };
 export const show = { value: 0 }; // light show over Lujiazui, 0..1
 
@@ -170,13 +172,18 @@ class Facades {
       return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
     });
   }
-  mesh() {
+  mesh(m: THREE.MeshStandardMaterial) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('fuv', new THREE.Float32BufferAttribute(this.fuv, 2));
     g.setAttribute('info', new THREE.Float32BufferAttribute(this.info, 3));
     g.setAttribute('edge', new THREE.Float32BufferAttribute(this.edge, 2));
+    const mesh = new THREE.Mesh(g, m);
+    mesh.name = 'facades';
+    return mesh;
+  }
+  static material() {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, { time, show, tPlaster: { value: tex('grey_plaster_02_diff') }, tBrick: { value: tex('white_sandstone_blocks_02_diff') }, tFolk: { value: folkSheet() }, tSign: { value: signAtlas() }, tScreen: { value: screenAtlas() } });
@@ -193,7 +200,7 @@ class Facades {
         .replace('#include <fog_fragment>', `#include <fog_fragment>
           { float md = length(vWp - cameraPosition); gl_FragColor.rgb += vec3(.026, .022, .032) * exp(-max(vWp.y, 0.) / 85.) * (1. - exp(-md * md / 1.6e6)) + GLOW * cityGlow(cameraPosition, (vWp - cameraPosition) / md, md); }`); // light-soaked river haze
     };
-    return new THREE.Mesh(g, m);
+    return m;
   }
 }
 
@@ -422,6 +429,15 @@ export interface City { walls: Walls; /** In the water and not on a bridge. */ s
 export function buildCity(map: CityMap, scene: THREE.Scene): City {
   claimLilong(map);
   const f = new Facades(), beacons: number[][] = [[406, 634, 268], [418, 421, 83], [575, 494, 158], [-165.5, 469, -431.5]];
+  // Keep whole buildings together, with larger cells for the distant skyline.
+  // Both the camera and the mirror can now skip blocks outside their view.
+  const blocks = new Map<string, Facades>();
+  function block(x: number, z: number, size: number) {
+    const key = `${size}/${Math.floor(x / size)}/${Math.floor(z / size)}`;
+    let batch = blocks.get(key);
+    if (!batch) blocks.set(key, batch = new Facades());
+    return batch;
+  }
   const AURORA = 520990200, CITI = 446935273; // the two riverside towers with full-height screens
   // Stepped towers are mapped as nested parts. Each part goes straight up in one shared scheme:
   // if they tapered separately, the inner ones would burst through the outer walls.
@@ -434,6 +450,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const relief = new Stonework(), old = map.buildings.filter((b) => b.m < 4 && b.p[0][0] < -300).map((b) => { const xs = b.p.map((p) => p[0]), zs = b.p.map((p) => p[1]); return { b, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; });
   for (const b of map.buildings) {
     if (b.s === 'lilong') continue; // modelled house by house in lilong.ts
+    const f = block(b.p[0][0], b.p[0][1], 480);
     const seed = (b.id % 9973) / 9973, size = Math.abs(area(b.p));
     // party walls coincide in the source data; a tiny per-building inset stops them flickering
     const ring = Facades.offset(b.p)(-0.01 - seed * 0.09);
@@ -509,6 +526,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     if (FAR_BANKS.some((t) => Math.hypot(t[0] - x, t[1] - z) < 75)) continue;
     if (map.water.some((r) => [[0, 0], [70, 0], [-70, 0], [0, 70], [0, -70]].some(([a, b]) => pointIn(x + a, z + b, r)))) continue;
     const h = 14 + q(5) * 34 + (q(6) > 0.82 ? 40 + q(7) * 130 : 0);
+    const f = block(x, z, 1400);
     if (h > 88) f.highrise(rot(rect(w, d), [x, z], q(8)), h, q(9)); else f.extrude(rot(rect(w, d), [x, z], q(8)), [], 0, h, h > 60 ? 'glass' : 'mid', q(9));
   }
   { // the aquarium's glass pyramid rises out of its podium
@@ -516,7 +534,9 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     if (b) { const c: P2 = [27, -515], at = (k: number) => b.p.map((p): P2 => [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k]); f.loft([{ y: b.h, p: at(0.8) }, { y: 31, p: at(0.12) }], 'glass', 0.905); f.loft([{ y: 31, p: at(0.12) }, { y: 33.5, p: at(0.09) }], 'crown', 0.02); }
   }
   addLandmarks(map, f, scene);
-  scene.add(f.mesh());
+  const facadeMaterial = Facades.material();
+  scene.add(f.mesh(facadeMaterial));
+  for (const batch of blocks.values()) scene.add(batch.mesh(facadeMaterial));
   relief.build(scene);
   { // Beams from the rooftops during the light show: camera-facing ribbons that fan out over the river
     const at: number[][] = map.buildings.filter((b) => TOWERS[b.id] && b.h > 90).map((b) => [b.p.reduce((s, p) => s + p[0], 0) / b.p.length, b.h, b.p.reduce((s, p) => s + p[1], 0) / b.p.length]);
@@ -753,15 +773,19 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
 
   // ---- sky
   const sky = new THREE.Mesh(new THREE.SphereGeometry(4500, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { fogColor: { value: FOG } },
+    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { fogColor: { value: FOG }, twilight },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 d; uniform vec3 fogColor; ${GLSL_NOISE} ${CITY_GLOW} void main(){ float h = max(normalize(d).y, 0.);
+    fragmentShader: `varying vec3 d; uniform vec3 fogColor; uniform float twilight; ${GLSL_NOISE} ${CITY_GLOW} void main(){ float h = max(normalize(d).y, 0.);
       vec3 n = normalize(d); vec2 p = n.xz / (h + .18) * 1.6; float c = 0., a = .5;
       for (int i = 0; i < 5; i++) { c += a * noise(p); p = p * 2.1 + 7.; a *= .5; }
       vec3 base = mix(fogColor * 1.25 + vec3(.05, .026, .02) * exp(-h * 8.), vec3(.004, .009, .025), smoothstep(0., .6, h));
       float east = .5 + .5 * n.x; // Lujiazui lights the sky from below
       base += mix(vec3(.02, .022, .038), vec3(.042, .032, .056), east) * exp(-h * 3.2);
       float lj = cityGlow(cameraPosition, n, 4000.), cloud = smoothstep(.42, .75, c);
+      float light = abs(twilight), sun = pow(max(0., twilight < 0. ? -n.x : n.x), 5.);
+      vec3 horizon = mix(vec3(.36,.21,.19), vec3(1.3,.38,.10), sun);
+      vec3 dusk = mix(horizon, vec3(.032,.083,.23), smoothstep(0.,.55,h));
+      base += light * (dusk + cloud * mix(vec3(.14,.07,.1),vec3(.65,.26,.12),sun));
       gl_FragColor = vec4(base + GLOW * lj + cloud * (vec3(.04, .033, .045) * (.35 + exp(-h * 2.5)) + vec3(.16, .075, .085) * lj), 1.); }`,
   }));
   sky.renderOrder = -30;

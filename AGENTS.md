@@ -55,6 +55,9 @@ npm run map                         # 重新生成 public/map.json
 | `src/bus.ts`、`src/stalls.ts` | 公交车；夜市小吃摊 |
 | `src/load.ts` | 下载、重试、进度条、贴图；先下载开局必需的，其余后台补 |
 | `src/figures.ts` | 把人物摆好姿势并合并成静态人群（公交乘客、小吃摊食客） |
+| `src/guide.ts` | 路段定位、剩余距离和转向提示 |
+| `src/visits.ts` | 探索地点、高架曲线和室内场景 |
+| `src/shopfronts.ts` | 南京东路沿街小店和招牌 |
 | `src/nav.ts` | 地图类型、路网 `Graph`、2D 碰撞 `Walls` |
 | `scripts/film/` | 宣传片：分镜、运镜、合成，用法见其中的 `README.md` |
 | `scripts/build-map.mjs` | OSM 转游戏地图：去重、补楼高、分类 |
@@ -143,6 +146,9 @@ c.posts();          // 应全部挡住
 c.crossings();      // late、nan 应为 0，maxWait 不超过 26；againstLight 含擦过斑马线边缘的路人，不必为 0
 c.river();         // off、run、sail 应全为 0
 await c.perf();     // 只用于同机新旧对比
+await c.entrances(); // 探索路径不应穿墙、撞杆或入水，返回 []
+c.ridePerf('bund', false); // 三次移动镜头采样，可选 bund / pudong / lane，第二个参数控制雨天
+await c.laneDelivery(); // 外滩出发，南京东路口取餐，送到和安里 9 号
 c.deliveries(6);    // 会移除行人；done 应全部为 true
 ```
-每项检查都会改变游戏状态，运行下一项前最好刷新页面。
+在独立测试浏览器的 `/?play` 中运行，避免覆盖日常存档。每项检查后刷新页面再跑下一项。骑行性能检查沿固定位置采样画面，不能用来判断实际驾驶能否走通。配送测试保留车流，移除行人。

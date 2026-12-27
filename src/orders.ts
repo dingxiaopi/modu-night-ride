@@ -1,16 +1,18 @@
 // The delivery business: kinds of order, the rider's reputation and what money buys.
 
-export type OrderKind = 'plain' | 'rush' | 'soup' | 'far';
+export type OrderKind = 'plain' | 'rush' | 'soup' | 'far' | 'cake' | 'batch';
 /** `time` and `pay` scale the ordinary allowance and fee; `lo`..`hi` is the driving distance in metres. */
 export const KINDS: Record<OrderKind, { label: string; color: string; time: number; pay: number; lo: number; hi: number; foods: string[] }> = {
   plain: { label: '普通', color: '#c9d2e0', time: 1, pay: 1, lo: 450, hi: 1500, foods: ['生煎馒头', '葱油拌面', '排骨年糕', '粢饭团', '鲜肉月饼', '白斩鸡', '葱油饼'] },
   rush: { label: '加急', color: '#ff7a5c', time: 0.72, pay: 1.7, lo: 450, hi: 1300, foods: ['小笼包', '锅贴', '夜宵烧烤', '小龙虾', '感冒药'] },
   soup: { label: '汤水', color: '#6fd0ff', time: 1.12, pay: 1.45, lo: 400, hi: 1300, foods: ['蟹粉豆腐', '小馄饨', '腌笃鲜', '牛肉粉丝汤', '罗宋汤', '珍珠奶茶'] },
-  far: { label: '远程', color: '#ffc21a', time: 1, pay: 1.35, lo: 1900, hi: 4600, foods: ['整只烤鸭', '生日蛋糕', '八宝饭礼盒', '一桌本帮菜'] },
+  far: { label: '远程', color: '#ffc21a', time: 1, pay: 1.35, lo: 1900, hi: 4600, foods: ['整只烤鸭', '八宝饭礼盒', '一桌本帮菜'] },
+  cake: { label: '易碎', color: '#ffa3cc', time: 1.2, pay: 1.65, lo: 480, hi: 1250, foods: ['生日蛋糕'] },
+  batch: { label: '拼单', color: '#8be8c8', time: 1.14, pay: 1.6, lo: 300, hi: 720, foods: ['三份夜宵'] },
 };
-export const isSoupy = (k: OrderKind) => k === 'soup';
+export const isSoupy = (k: OrderKind) => k === 'soup' || k === 'cake';
 
-export interface Offer { kind: OrderKind; food: string; node: number; street: string; drop: number; dropStreet: string; length: number; limit: number; pay: number }
+export interface Offer { route?: number[]; story?: string; kind: OrderKind; food: string; node: number; street: string; drop: number; dropStreet: string; length: number; limit: number; pay: number }
 const any = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 export const pickFood = (k: OrderKind) => any(KINDS[k].foods);
 export const terms = (kind: OrderKind, metres: number) => ({ limit: Math.round((25 + metres / 8.5) * KINDS[kind].time), pay: Math.round((20 + metres / 12) * KINDS[kind].pay) });

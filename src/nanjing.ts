@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { shoppingStreet } from './shopfronts';
 import { time } from './city';
 import { crowd, type Seat } from './figures';
 import { GROUND_LAYER } from './layers';
@@ -72,6 +73,7 @@ export function buildNanjing(map: CityMap, scene: THREE.Scene, walls: Walls, tru
     });
     const f = hit as { d: number; n: P2; h: number; s: string } | null; return f && { ...f, x: q.x + o[0] * f.d, z: q.z + o[1] * f.d };
   };
+  shoppingStreet(scene, walls, mid.length, wallAt);
   const faces: THREE.BufferGeometry[] = [], iron: THREE.BufferGeometry[] = [], bulbs: THREE.BufferGeometry[] = [], spill: THREE.BufferGeometry[] = [], pools: THREE.BufferGeometry[] = [];
   const face = (w: number, h: number, u: number[], seed: number) => { const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv, at = new Float32Array(8); for (let i = 0; i < 4; i++) { at[i * 2] = uv.getX(i); at[i * 2 + 1] = uv.getY(i); uv.setXY(i, (u[0] + uv.getX(i) * u[2]) / 2048, 1 - (u[1] + (1 - uv.getY(i)) * u[3]) / 2048); } g.setAttribute('at', new THREE.BufferAttribute(at, 2)); return steady(g, 'seed', [seed]); };
   const frameAt = (x: number, y: number, z: number, n: P2) => new THREE.Matrix4().makeRotationY(Math.atan2(n[0], n[1])).setPosition(x, y, z);

@@ -415,6 +415,7 @@ export function makePerson(role: Role, look?: number | string, cast?: string) {
   };
   /** Riding pose: seated, with both hands placed on the grips. */
   const ride = (dt: number) => {
+    takePhone('idle', false);
     want('m_sit', 1);
     settle(dt * 27);
     letGo();

@@ -33,14 +33,20 @@ export function sharpOutput() {
 export function steadyScale(start: number, most: number, resize: () => void) {
   let scale = Math.min(start, most), top = most, good = 0, bad = 0, calm = 0, wait = 15, tried = false;
   const set = (v: number) => { scale = v; resize(); good = bad = 0; };
+  let ceiling = most;
   return {
+    quality(mode: string) {
+      ceiling = mode === 'fast' ? Math.min(1, most) : most;
+      top = ceiling; calm = 0; tried = false; wait = 15;
+      set(mode === 'fast' ? 0.85 : mode === 'fine' ? most : Math.min(start, most));
+    },
     get scale() { return scale; },
     set,
     /** Once a second with the frame rate; `steady` is false while the page is in the background. */
     note(fps: number, steady: boolean) {
       if (!steady) { good = bad = 0; return; }
       bad = fps < 45 ? bad + 1 : 0; good = fps > 56 ? good + 1 : 0;
-      if (++calm > wait) { calm = 0; top = Math.min(most, top + 0.25); } // whatever slowed the machine down may be over
+      if (++calm > wait) { calm = 0; top = Math.min(ceiling, top + 0.25); } // whatever slowed the machine down may be over
       if (bad >= 3 && scale > (fps < 28 ? 0.8 : 1)) { top = Math.max(fps < 28 ? 0.8 : 1, scale - 0.25); calm = 0; if (tried) wait = Math.min(900, wait * 2); tried = false; set(top); } // each failed attempt makes the next one wait longer
       else if (good >= 5 && scale < top) { tried = true; set(Math.min(top, scale + 0.25)); }
     },

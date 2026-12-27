@@ -22,6 +22,9 @@ export interface Crossing { x: number; z: number; ux: number; uz: number; half: 
 export const walkLeft = (c: Crossing) => { const u = (time.value / CYCLE + c.phase) % 1; return u < 0.47 ? 0 : (1 - u) * CYCLE; };
 
 export interface Street {
+  /** Indexed road segments including a four-metre margin beyond the kerb. */
+  roadsAt(x: number, z: number): readonly { a: P2; b: P2; r: number }[];
+  crossingsAt(x: number, z: number): readonly Crossing[];
   lamps: P2[]; busStops: P2[]; stalls: Stall[]; lots: { x: number; z: number }[]; trunks: P2[]; signals: Signal[]; crossings: Crossing[];
   /** Spots along the balustrade where people stop to look at the river; `h` faces the water. */
   views: { x: number; z: number; h: number }[]; zebra: THREE.BufferGeometry; stops: THREE.BufferGeometry;
@@ -207,14 +210,17 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + pad) && !rings.at(x, z).some((r) => pointIn(x, z, r) || r.some((a, i) => segDist(x, z, a, r[(i + 1) % r.length]) < pad));
 
   // ---- batches: one mesh per 120 m block, with a cheap version further away
-  const blocks: { x: number; z: number; near: THREE.Object3D | null; far: THREE.Object3D | null; d0: number; d1: number }[] = [], props = grid<Prop>(), falling: Prop[] = [];
+  const blocks: { x: number; z: number; near: THREE.Object3D | null; far: THREE.Object3D | null; pad: number; d0: number; d1: number }[] = [], props = grid<Prop>(), falling: Prop[] = [];
   const still = new THREE.Group(); // static furniture at the origin: nothing here ever needs its transform recomputed
   still.matrixWorldAutoUpdate = false;
   scene.add(still);
   const dummy = new THREE.Object3D();
   const place = (items: Item[], geo: THREE.BufferGeometry, mat: THREE.Material, o: { far?: THREE.BufferGeometry; d0?: number; d1?: number; loose?: boolean; ground?: number; dry?: boolean } = {}) => {
+    // A row of parked bikes can have over half a million triangles. Keep the
+    // detailed wheels in smaller cells, even when the next block is visible.
+    const cell = o.loose ? 32 : 120;
     const by = new Map<string, Item[]>();
-    for (const q of items) { const k = `${Math.floor(q.x / 120)},${Math.floor(q.z / 120)}`, l = by.get(k); if (l) l.push(q); else by.set(k, [q]); }
+    for (const q of items) { const k = `${Math.floor(q.x / cell)},${Math.floor(q.z / cell)}`, l = by.get(k); if (l) l.push(q); else by.set(k, [q]); }
     for (const list of by.values()) {
       const make = (g: THREE.BufferGeometry) => {
         const m = new THREE.InstancedMesh(g, mat, list.length);
@@ -233,7 +239,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
         return m;
       };
       const near = make(geo), s = near.boundingSphere!.center;
-      if (o.d0 || o.d1) blocks.push({ x: s.x, z: s.z, near, far: o.far ? make(o.far) : null, d0: o.d0 ?? o.d1!, d1: o.d1 ?? 1e9 });
+      if (o.d0 || o.d1) blocks.push({ x: s.x, z: s.z, pad: cell / 2, near, far: o.far ? make(o.far) : null, d0: o.d0 ?? o.d1!, d1: o.d1 ?? 1e9 });
     }
   };
 
@@ -257,7 +263,22 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     let cl = clusters.find((c) => Math.hypot(c.x - j.p[0], c.z - j.p[1]) < 38);
     for (const arm of j.e) {
       if (arm.w < 7) continue;
-      const back = Math.max(...j.e.filter((e) => e !== arm).map((e) => e.w)) / 2 + 2.5;
+      const otherArms = j.e.filter(e => e !== arm);
+      let back = Math.max(...otherArms.map(e => e.w)) / 2 + 2.5;
+      // On a skew junction the inner corner of the zebra can end inside
+      // the neighbouring lane. Project both road widths onto its normal.
+      const heading = (e: Arm) => {
+        const [x, z] = adj.get(e.to)!.p;
+        return Math.atan2(z - j.p[1], x - j.p[0]);
+      };
+      const angle = heading(arm);
+      for (const other of otherArms) {
+        if (other.w < 7) continue;
+        const delta = heading(other) - angle, cos = Math.cos(delta);
+        if (cos <= 0 || cos > .86) continue; // nearly parallel branches need a separate junction
+        const clearance = (other.w / 2 + (arm.w / 2 + .6) * cos + .45) / Math.abs(Math.sin(delta));
+        if (clearance < back + 8) back = Math.max(back, clearance);
+      }
       // walk out along the arm; stop at the next junction
       let prev = j, cur = adj.get(arm.to)!, from = k, left = back, u: P2 = [0, 0], at: P2 | null = null, room = 0;
       for (let s = 0; s < 14; s++) {
@@ -427,7 +448,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
         if (wood > .5) { float g = pn(q * vec3(2.5, 60., 70.)) * .6 + pn(q * vec3(6., 140., 160.)) * .4; diffuseColor.rgb *= mix(1., .55 + .85 * g, smoothstep(.03, .006, px)); }
         if (rock > .5) { float g = pn(vO * 190.) * .55 + pn(vO * 70.) * .45; diffuseColor.rgb *= mix(1., .5 + g, smoothstep(.012, .002, px)) * (.85 + .3 * pn(vO * 5.)); } }`);
   };
-  place(lampItems, lampPost(), metal, { d1: 420 });
+  place(lampItems, lampPost(), metal, { d1: 420, dry: true });
   place(lampItems, mergeGeometries([-1, 1].map((k) => new THREE.SphereGeometry(0.2, 12, 8).scale(1, 0.8, 1).translate(k * 0.62, 6.22, 0))), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.2) }));
   const leaf = leafTexture();
   const leaves = new THREE.MeshStandardMaterial({ map: leaf, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, color: 0xc4cc9c, emissive: 0x4a3a14, emissiveMap: leaf, emissiveIntensity: 0.3 });
@@ -459,8 +480,14 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
         vec3 k = mix(vec3(.2, .19, .15), vec3(.44, .42, .32), smoothstep(.5, .56, a)); k = mix(k, vec3(.27, .29, .2), smoothstep(.58, .63, b));
         diffuseColor.rgb = k * (.6 + 2.6 * g); }`);
   };
-  place(trees, trunk(), bark, { far: trunk(false), d0: 45, d1: 420 });
-  place(trees, crown(460, 0.82), leaves, { far: crown(130, 1.35), d0: 45 });
+  // Leave clearance along the playable viaduct, including the outer branches.
+  const overhead = map.elevated.filter(w => w.k.startsWith('trunk'));
+  for (let i=trees.length-1;i>=0;i--) {
+    const { x,z }=trees[i];
+    if (x < -1100 && z > 390 && overhead.some(w=>w.p.some((b,k)=>k>0 && segDist(x,z,w.p[k-1],b)<w.w/2+4))) trees[i].k = Math.min(.62, trees[i].k ?? 1);
+  }
+  place(trees, trunk(), bark, { far: trunk(false), d0: 45, d1: 420, dry: true });
+  place(trees, crown(460, 0.82), leaves, { far: crown(130, 1.35), d0: 45, d1: 1050 });
   place(trees, new THREE.CircleGeometry(0.75, 4, Math.PI / 4).rotateX(-Math.PI / 2), pitMaterial(), { ground: -12.5, d1: 160 });
   place(planters, planter(), parts, { d1: 200, dry: true });
   place(planters, cover(), leaves, { d1: 90, dry: true });
@@ -495,7 +522,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
       if (color.r < .98) vColor.rgb = color;
       #endif`);
   };
-  place(bikes, bike(true), bikePaint, { far: bike(false), d0: 30, d1: 190, loose: true });
+  place(bikes, bike(true), bikePaint, { far: bike(false), d0: 30, d1: 190, loose: true, dry: true });
   place(bins, bin(), parts, { d1: 150, dry: true, loose: true });
   place(bollards, bollard(), parts, { d1: 150, dry: true, loose: true });
   buildStalls(stalls, place);
@@ -565,12 +592,17 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   const truss = map.roads.filter((r) => r.n === WAIBAIDU), beside = (w: Way) => truss.some((r) => w.p.every((p) => segDist(p[0], p[1], r.p[0], r.p[r.p.length - 1]) < 9));
   buildBridges(map.elevated.filter((w) => !beside(w)), scene, (x, z) => !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.6), place);
 
+  const zebras = grid<Crossing>();
+  for (const c of crossings) zebras.add(c.x - 24, c.z - 24, c.x + 24, c.z + 24, c);
   return {
-    stalls,
+    stalls, roadsAt: segs.at, crossingsAt: zebras.at,
     busStops: shelters.map((q): P2 => [q.x, q.z]),
     lamps, lots, trunks: trees.map((t): P2 => [t.x, t.z]), signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),
     update(x, z, dt) {
-      for (const b of blocks) { const d = Math.hypot(b.x - x, b.z - z) - 60, near = d < b.d0 && d < b.d1; if (b.near) b.near.visible = near; if (b.far) b.far.visible = !near && d < b.d1; }
+      for (const b of blocks) { const d = Math.hypot(b.x - x, b.z - z) - b.pad, near = d < b.d0 && d < b.d1; if (b.near) b.near.visible = near; if (b.far) {
+          b.far.visible = !near && d < b.d1;
+          if ((b.far as THREE.Mesh).material === leaves) b.far.layers.set(d > 240 ? GROUND_LAYER : 0);
+        } }
       for (let i = falling.length - 1; i >= 0; i--) {
         const q = falling[i];
         q.t = Math.min(1, q.t + dt * 2.4);
@@ -603,7 +635,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
 
 /** Footbridges with glass-and-steel railings; the expressway gets solid parapets. */
 function buildBridges(ways: Way[], scene: THREE.Scene, open: (x: number, z: number) => boolean, place: (i: Item[], g: THREE.BufferGeometry, m: THREE.Material) => void) {
-  const mk = () => ({ p: [] as number[], u: [] as number[] }), conc = mk(), led = mk(), rail = mk();
+  const mk = () => ({ p: [] as number[], u: [] as number[] }), paint = mk(), edge = mk(), conc = mk(), led = mk(), rail = mk();
   const cols: Record<number, Item[]> = { 6: [], 10: [] };
   for (const w of ways) {
     if (w.k === 'steps') continue;
@@ -621,6 +653,10 @@ function buildBridges(ways: Way[], scene: THREE.Scene, open: (x: number, z: numb
         run += l;
       }
     };
+    if (big) for (const s of [-1,1]) {
+      band(paint, s*(h-.51),y+.018, s*(h-.39),y+.018);
+      band(edge,s*(h-.22),y+.51,s*(h-.22),y+.56);
+    }
     const d = big ? 1.4 : 0.55, in_ = h * (big ? 0.55 : 0.8);
     band(conc, -h, y, h, y); band(conc, -in_, y - d, in_, y - d);
     for (const s of [-1, 1]) {
@@ -638,6 +674,8 @@ function buildBridges(ways: Way[], scene: THREE.Scene, open: (x: number, z: numb
   };
   const concrete = new THREE.MeshStandardMaterial({ map: tex('grey_plaster_02_diff'), color: 0xc8ccd2, emissive: 0x2a2622, emissiveMap: tex('grey_plaster_02_diff'), side: THREE.DoubleSide, roughness: 0.9 });
   mesh(conc, concrete, 0.25);
+  mesh(paint,new THREE.MeshBasicMaterial({color:0x9e9270,side:THREE.DoubleSide}),1);
+  mesh(edge,new THREE.MeshBasicMaterial({color:new THREE.Color(.68,.84,1.23),side:THREE.DoubleSide}),1);
   mesh(led, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 1.05, 1.7), side: THREE.DoubleSide }), 1);
   const bars = canvas(128, 128, (g) => { g.fillStyle = 'rgba(120,150,165,.22)'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#c4ccd2'; g.fillRect(0, 0, 128, 9); g.fillRect(0, 116, 128, 5); g.fillRect(0, 0, 8, 128); });
   bars.wrapS = bars.wrapT = THREE.RepeatWrapping;

@@ -3,13 +3,16 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <link rel="icon" href="data:,">
   <title>我在魔都送外卖</title>
 </head>
 <body>
   <div id="top"><div id="stars"></div><div id="money"></div><div id="done"></div></div>
-  <div id="task"><div><span id="kind"></span><span id="job"></span></div><div id="bar"><i id="clock"></i></div><ol id="offers"></ol></div>
+  <div id="task"><div id="headline"><span id="kind"></span><span id="job"></span></div><div id="bar"><i id="clock"></i></div><div id="guide"></div><ol id="offers"></ol></div>
   <canvas id="map" width="230" height="230"></canvas>
+  <div id="mapbar" hidden><select id="destinations" aria-label="选择探索地点"><option value="">探索地点</option></select><span id="mapnote">点击道路设目的地</span><button id="clearPin">恢复订单</button><button id="closeMap">关闭</button></div>
   <div id="street"></div>
+  <div id="explore" hidden><span></span><button type="button"></button></div>
   <div id="speed"></div>
   <div id="msg"></div>
   <div id="fade"></div>
@@ -20,13 +23,35 @@
     <ul id="parts"></ul>
     <button id="shut">回去接单</button>
   </div>
+  <div id="shift" hidden>
+    <small>魔都外卖　/　夜班账单</small>
+    <h2>今晚跑得怎么样？</h2>
+    <div id="receipt"></div>
+    <button id="finish">收工，开始下一晚</button>
+    <button id="another">继续接单</button>
+  </div>
   <div id="intro">
+    <div class="eyebrow">上海　 /　 黄浦江畔</div>
     <h1>我在魔都送外卖</h1>
     <p>你是一名外卖骑手，今晚的上海归你跑。</p>
     <ul>
       <li><b>W A S D</b> 移动 / 驾驶</li>
       <li><b>鼠标</b> 转视角（点击画面锁定）</li>
       <li><b>E</b> 上下车</li>
+    </ul>
+    <p class="touch">左侧滑动移动，右侧滑动转视角。建议横屏游玩。</p>
+    <div class="actions">
+      <button id="start" disabled>加载中…</button>
+      <button id="helpBtn" aria-expanded="false">操作说明</button>
+    </div>
+    <div class="display"><label for="quality">画质</label>
+      <select id="quality"><option value="fast">流畅</option><option value="auto" selected>均衡</option><option value="fine">精致</option></select>
+    </div>
+    <div id="help" hidden>
+    <button id="back">返回</button>
+    <h2>骑手指南</h2>
+    <p>跟随黄线取餐，进入光圈时减速。取餐后开始计时，越早送达小费越多。</p>
+    <ul>
       <li><b>Shift</b> 奔跑</li>
       <li><b>空格</b> 刹车 / 漂移</li>
       <li><b>H</b> 按喇叭</li>
@@ -37,9 +62,13 @@
       <li><b>P</b> 拍照模式</li>
       <li><b>M</b> 大地图</li>
       <li><b>N</b> 静音</li>
+      <li><b>G</b> 附近互动</li>
+      <li><b>T</b> 切换时段</li>
+      <li><b>B</b> 夜班账单</li>
+      <li><b>Tab</b> 切换拼单顺序</li>
     </ul>
-    <p class="touch">左侧滑动控制方向，右侧滑动转视角。请横屏玩，电脑上画面更好。</p>
-    <button id="start" disabled>开始接单</button>
+    <p class="touch">点左上角换单，点小地图设目的地。天气、灯光秀和账单在右侧菜单里。</p>
+    </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>

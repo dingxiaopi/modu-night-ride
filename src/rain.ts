@@ -28,6 +28,7 @@ export function buildRain(scene: THREE.Scene, time: { value: number }) {
         c = c / (1. + .6 * max(c.r, max(c.g, c.b))) * smoothstep(.6, 2.2, d) * smoothstep(${BOX / 2}., ${BOX / 2 - 6}., d) * step(seed.x * .999, rain) * step(0., p.y); v = position.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.); }`,
     fragmentShader: 'varying vec3 c; varying float v; void main(){ gl_FragColor = vec4(c * v * (1. - v) * 2.6, 1.); }' }));
+  drops.material.forceSinglePass = true; // additive streaks need no back-to-front sorting
   drops.frustumCulled = false; drops.renderOrder = 5; drops.layers.set(1); // the ground's own layer keeps it out of the mirror
   scene.add(drops);
 
@@ -37,7 +38,7 @@ export function buildRain(scene: THREE.Scene, time: { value: number }) {
   canopy.computeVertexNormals();
   const paint = (q: THREE.BufferGeometry, k: number) => { const n = q.index ? q.toNonIndexed() : q; n.deleteAttribute('uv'); n.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 3).fill(k), 3)); return n; };
   const geo = mergeGeometries([paint(canopy, 1), paint(new THREE.CylinderGeometry(0.009, 0.009, 1.02, 6).translate(0, -0.27, 0), 0.25)]);
-  const MAX = 48, brollies = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.55 }), MAX), dummy = new THREE.Object3D();
+  const MAX = 72, brollies = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.55 }), MAX), dummy = new THREE.Object3D();
   for (let i = 0; i < MAX; i++) brollies.setColorAt(i, new THREE.Color(CLOTH[i % CLOTH.length]));
   brollies.frustumCulled = false; brollies.count = 0; scene.add(brollies);
   return {
