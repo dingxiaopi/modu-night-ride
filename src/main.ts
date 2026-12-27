@@ -33,18 +33,36 @@ const params = new URLSearchParams(location.search);
 
 const button = document.getElementById('start') as HTMLButtonElement | null;
 if (button) button.disabled = true;
-let shown = 0, building = false;
-const offline = (e: unknown): never => { if (button) { button.disabled = false; button.textContent = '网络不通，点此重试'; button.onclick = () => location.reload(); } throw e; };
-onProgress((f) => { shown = Math.max(shown, Math.floor(f * 100)); if (button && !building) { button.textContent = `加载中 ${shown}%`; button.style.setProperty('--done', `${shown}%`); } });
-const [map, sky] = await Promise.all([
-  grab('map.json', 436000).then((b) => JSON.parse(new TextDecoder().decode(b)) as CityMap), panorama(), loadPeople(),
+let shown = 0;
+function progress(label: string, value: number) {
+  if (!button) return;
+  shown = Math.min(99, Math.max(shown, Math.floor(value)));
+  const text = `${label} ${shown}%`;
+  if (button.textContent === text) return;
+  button.textContent = text;
+  button.style.setProperty('--done', `${shown}%`);
+}
+function offline(e: unknown): never {
+  onProgress(() => {}); // slower requests must not overwrite the retry prompt
+  if (button) {
+    button.classList.add('retry');
+    button.disabled = false;
+    button.textContent = '加载失败，点此重试';
+    button.onclick = () => location.reload();
+  }
+  throw e;
+}
+const fixedView = params.has('cam') || params.has('play');
+onProgress(f => progress('加载中', f * 70));
+const [map, sky, surfaces] = await Promise.all([
+  grab('map.json', 436000).then((b) => JSON.parse(new TextDecoder().decode(b)) as CityMap),
+  panorama(), firstTextures(fixedView), loadPeople(),
 ]).catch(offline);
-const ground = firstTextures(); // the city goes up while these come in
-ground.catch(() => {});
-if (params.has('cam') || params.has('play')) await restOfCast(); // fixed views and tests want everybody in place
+surfaces.upgrade();
+if (fixedView) await restOfCast(); // fixed views and tests want everybody in place
 
-building = true;
-if (button) { button.textContent = '搭建城市…'; await new Promise((r) => setTimeout(r, 30)); } // let it show: the next few seconds are one long stretch of work
+progress('搭建城市', 70);
+if (button) await new Promise((r) => setTimeout(r, 30)); // paint before assembling the city
 
 // ---- renderer
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true }); // far walls close together must not fight
@@ -1818,7 +1836,8 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 { // build every shader now, including those for things not yet in sight; otherwise each new street starts with a stutter
-  const say = (f: number) => { if (button) { button.textContent = `准备画面 ${Math.round(f * 100)}%`; button.style.setProperty('--done', `${Math.round(f * 100)}%`); } }, breathe = () => new Promise((r) => setTimeout(r, 0));
+  const say = (f: number) => progress('准备画面', 88 + 11 * f);
+  const breathe = () => new Promise((r) => setTimeout(r, 0));
   say(0); await breathe();
   renderer.setRenderTarget(composer.readBuffer);
   let done = false;
@@ -1854,8 +1873,7 @@ function frame(now: number) {
   tiny.dispose();
   for (const [o, v, f] of put) { o.visible = v; o.frustumCulled = f; }
 }
-building = false;
-for (const t of await ground.catch(offline)) renderer.initTexture(t);
+for (const t of surfaces.tiles) renderer.initTexture(t);
 if (button) { button.disabled = false; button.textContent = '开始接单'; button.style.removeProperty('--done'); }
 
 // ---- the rest of the cast arrives during play and takes over from the stand-ins, out of the player's sight

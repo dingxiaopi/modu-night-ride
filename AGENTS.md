@@ -22,6 +22,8 @@ npm run map                         # 重新生成 public/map.json
 
 贴图原件在 `data/tex`，用 `scripts/pack-textures.html` 压缩到 `public/tex`；店铺客人图 `public/tex/folk.webp` 由 `scripts/folk.html` 生成。不要直接改 `public/` 里的压缩版。
 
+开局贴图按 `src/surfaces.ts` 中的顺序打包。在开发服务器打开 `/scripts/pack-textures.html`，执行 `await window.pack('surfaces-v1')`，将返回的数据 URL 解码保存为 `public/tex/surfaces-v1.webp`。改排列或格子大小时更新 `SURFACE_SHEET` 文件名，避免旧缓存错位。
+
 ## 结构
 | 文件 | 职责 |
 | --- | --- |
@@ -134,6 +136,16 @@ npm run map                         # 重新生成 public/map.json
 | 陆家嘴俯瞰 | `-60,120,60,50,40,-200` |
 
 ## 验证改动
+
+- 运行 `node --test tests/*.test.mjs` 核对导航、道路和水岸。
+- 测首屏时运行 `npm run build` 和 `npx vite preview`。用全新浏览器上下文访问根路径，从导航开始计时到“开始接单”可以点击。不要带 `?play` 或 `?cam`，这两种模式会等全部开场贴图和人物。限速参数见 [首次进场记录](docs/ROADMAP.md#首次进场)。
+- 在开发服务器拦截 8 张地面、墙面和树皮原图，检查仍可开局骑车。放行后可在控制台执行下面的代码，宽度应从 384 变为 1024。另测轻量图损坏时能回退到原图，地图请求失败时重试按钮不会被其他下载覆盖。
+
+```js
+const { SURFACES } = await import('/src/surfaces.ts');
+const { tex } = await import('/src/load.ts');
+SURFACES.map(name => [name, tex(name).image.width]);
+```
 1. `npm run build` 通过。
 2. 用上表机位截图检查相关区域。
 3. 打开 `/?play`，在浏览器控制台运行：

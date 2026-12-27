@@ -15,6 +15,63 @@ export const segDist = (x: number, z: number, a: P2, b: P2) => {
   return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
 };
 
+/** Insert a bounding box into every cell it touches. Callers still test exact distances. */
+export const GRID_SIZE = 24;
+export function grid<T>() {
+  const cells = new Map<string, T[]>(), cell = (v: number) => Math.floor(v / GRID_SIZE);
+  return {
+    at: (x: number, z: number) => cells.get(`${cell(x)},${cell(z)}`) ?? [],
+    add(x0: number, z0: number, x1: number, z1: number, value: T) {
+      for (let i = cell(x0); i <= cell(x1); i++) for (let j = cell(z0); j <= cell(z1); j++) {
+        const key = `${i},${j}`, list = cells.get(key);
+        if (list) list.push(value); else cells.set(key, [value]);
+      }
+    },
+  };
+}
+
+export function roadGrid(ways: Way[], radius: (way: Way) => number, extra = 0) {
+  const segments = grid<{ a: P2; b: P2; r: number }>();
+  for (const w of ways) {
+    const r = radius(w), pad = r + extra;
+    for (let i = 1; i < w.p.length; i++) {
+      const a = w.p[i - 1], b = w.p[i];
+      segments.add(Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - pad,
+        Math.max(a[0], b[0]) + pad, Math.max(a[1], b[1]) + pad, { a, b, r });
+    }
+  }
+  return segments;
+}
+
+/** Only shoreline edges in the query's horizontal strip can intersect its ray.
+ * Count crossings separately for each ring so overlapping stretches stay wet. */
+export function waterTest(rings: P2[][]) {
+  const row = (z: number) => Math.floor(z / GRID_SIZE);
+  const strips = new Map<number, Map<P2[], [P2, P2][]>>();
+  for (const ring of rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if (a[1] === b[1]) continue;
+    for (let k = row(Math.min(a[1], b[1])); k <= row(Math.max(a[1], b[1])); k++) {
+      let strip = strips.get(k);
+      if (!strip) strips.set(k, strip = new Map());
+      const edges = strip.get(ring);
+      if (edges) edges.push([a, b]); else strip.set(ring, [[a, b]]);
+    }
+  }
+  return (x: number, z: number) => {
+    const strip = strips.get(row(z));
+    if (!strip) return false;
+    for (const edges of strip.values()) {
+      let inside = false;
+      for (const [a, b] of edges) {
+        if (a[1] > z !== b[1] > z && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+      }
+      if (inside) return true;
+    }
+    return false;
+  };
+}
+
 export interface Edge { to: number; len: number; w: number; legal: boolean; tunnel: boolean; name?: string }
 export interface GNode { x: number; z: number; e: Edge[] }
 

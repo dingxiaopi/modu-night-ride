@@ -9,7 +9,7 @@ import { glowMaterial, GROUND_LAYER, time } from './city';
 import { tex } from './load';
 import { parkedCar } from './cars';
 import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
-import { segDist, type CityMap, type P2, type Walls, type Way } from './nav';
+import { grid, GRID_SIZE as CELL, roadGrid, segDist, type CityMap, type P2, type Walls, type Way } from './nav';
 
 export interface Signal { x: number; z: number; ux: number; uz: number; half: number; phase: number }
 const CYCLE = 26;
@@ -196,18 +196,18 @@ interface Prop { x: number; z: number; mesh: THREE.InstancedMesh; i: number; m: 
 
 export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, pointIn: (x: number, z: number, r: P2[]) => boolean): Street {
   // ---- placement tests on a coarse grid
-  const CELL = 24, key = (x: number, z: number) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
-  const grid = <T,>() => { const g = new Map<string, T[]>(); return { at: (x: number, z: number) => g.get(key(x, z)) ?? [], add(x0: number, z0: number, x1: number, z1: number, v: T) {
-    for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) { const k = `${x},${z}`, l = g.get(k); if (l) l.push(v); else g.set(k, [v]); } } }; };
-  const segs = grid<{ a: P2; b: P2; r: number }>(), rings = grid<P2[]>();
-  for (const w of map.roads) for (let i = 1; i < w.p.length; i++) { const a = w.p[i - 1], b = w.p[i], r = w.w / 2; segs.add(Math.min(a[0], b[0]) - r - 4, Math.min(a[1], b[1]) - r - 4, Math.max(a[0], b[0]) + r + 4, Math.max(a[1], b[1]) + r + 4, { a, b, r }); }
+  const segs = roadGrid(map.roads, (w) => w.w / 2, 4), rings = grid<P2[]>();
   for (const p of [...map.buildings.filter((b) => b.m < 4).map((b) => b.p), ...map.water, ...Object.values(map.landmarks).map((l) => l.p)]) {
     const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]);
     rings.add(Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1, p);
   }
   const { minX, maxX, minZ, maxZ } = map.bounds;
   const free = (x: number, z: number, pad: number) => x > minX + 3 && x < maxX - 3 && z > minZ + 3 && z < maxZ - 3 &&
-    !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + pad) && !rings.at(x, z).some((r) => pointIn(x, z, r) || r.some((a, i) => segDist(x, z, a, r[(i + 1) % r.length]) < pad));
+    !segs.at(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + pad) && !rings.at(x, z).some((r) => pointIn(x, z, r) || r.some((a, i) => {
+      const b = r[(i + 1) % r.length];
+      return z >= Math.min(a[1], b[1]) - pad && z <= Math.max(a[1], b[1]) + pad &&
+        x >= Math.min(a[0], b[0]) - pad && x <= Math.max(a[0], b[0]) + pad && segDist(x, z, a, b) < pad;
+    }));
 
   // ---- batches: one mesh per 120 m block, with a cheap version further away
   const blocks: { x: number; z: number; near: THREE.Object3D | null; far: THREE.Object3D | null; pad: number; d0: number; d1: number }[] = [], props = grid<Prop>(), falling: Prop[] = [];

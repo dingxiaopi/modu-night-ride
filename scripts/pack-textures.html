@@ -5,8 +5,20 @@
 <script type="module">
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { DataUtils } from 'three';
+import { SURFACES, SURFACE_SHEET, TILE_SIZE, COLUMNS, tileOrigin } from '../src/surfaces.ts';
 window.pack = async (name) => {
   const c = document.createElement('canvas'), g = c.getContext('2d');
+  if (name === SURFACE_SHEET) {
+    c.width = COLUMNS * TILE_SIZE; c.height = Math.ceil(SURFACES.length / COLUMNS) * TILE_SIZE;
+    g.imageSmoothingQuality = 'high';
+    for (const [i, surface] of SURFACES.entries()) {
+      const image = new Image();
+      image.src = `/data/tex/${surface}.jpg`;
+      await image.decode();
+      g.drawImage(image, ...tileOrigin(i), TILE_SIZE, TILE_SIZE);
+    }
+    return c.toDataURL('image/webp', 0.78);
+  }
   if (name === 'shanghai_bund') {
     const { image: { data, width, height } } = await new HDRLoader().loadAsync('/data/tex/shanghai_bund.hdr'); c.width = width; c.height = height;
     const d = g.createImageData(width, height); for (let i = 0; i < data.length; i++) d.data[i] = i % 4 === 3 ? 255 : Math.round(Math.sqrt(Math.min(1, DataUtils.fromHalfFloat(data[i]) / 3)) * 255);

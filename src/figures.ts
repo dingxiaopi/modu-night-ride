@@ -66,6 +66,8 @@ function sheet(names: string[], dye?: [number, number, number]) {
 export interface Seat { x: number; y: number; z: number; h: number; pose: Pose }
 /** A crowd as one mesh per level of detail. `light` gives the brightness at a point with a given upward-facing share. */
 export function crowd(names: string[], seats: Seat[], light: (y: number, up: number) => number, warm = 0.93, dye?: [number, number, number]) {
+  // Optional cast downloads can fail. Match a loaded stand-in to the pose's animation set.
+  names = names.map(n => avatars.has(n) ? n : n.startsWith('f') ? 'f02' : 'm07');
   const map = sheet(names, dye), mat = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide });
   const one = (s: Seat, i: number, shift: number, fine: boolean) => {
     const col = (i + shift) % names.length;

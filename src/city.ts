@@ -9,7 +9,7 @@ import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
 import { Mirror } from './mirror';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CITY_GLOW, FACADE_COLOR, FACADE_PARS } from './facade.glsl';
-import { segDist, Walls, type CityMap, type P2, type Way } from './nav';
+import { roadGrid, segDist, waterTest, Walls, type CityMap, type P2, type Way } from './nav';
 import { buildPearl, FEET, globe, PEARL, rooftopNames } from './pearl';
 import { buildRiver } from './river';
 import { buildWaibaidu, WAIBAIDU, WALK } from './waibaidu';
@@ -428,6 +428,7 @@ export interface City { walls: Walls; /** In the water and not on a bridge. */ s
 
 export function buildCity(map: CityMap, scene: THREE.Scene): City {
   claimLilong(map);
+  const onWater = waterTest(map.water);
   const f = new Facades(), beacons: number[][] = [[406, 634, 268], [418, 421, 83], [575, 494, 158], [-165.5, 469, -431.5]];
   // Keep whole buildings together, with larger cells for the distant skyline.
   // Both the camera and the mirror can now skip blocks outside their view.
@@ -524,7 +525,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     const x = -3900 + q(1) * 7800, z = -3400 + q(2) * 6800, w = 9 + q(3) * 14, d = 9 + q(4) * 14;
     if (x > X0 - 45 && x < X1 + 45 && z > Z0 - 45 && z < Z1 + 45) continue;
     if (FAR_BANKS.some((t) => Math.hypot(t[0] - x, t[1] - z) < 75)) continue;
-    if (map.water.some((r) => [[0, 0], [70, 0], [-70, 0], [0, 70], [0, -70]].some(([a, b]) => pointIn(x + a, z + b, r)))) continue;
+    if ([[0, 0], [70, 0], [-70, 0], [0, 70], [0, -70]].some(([a, b]) => onWater(x + a, z + b))) continue;
     const h = 14 + q(5) * 34 + (q(6) > 0.82 ? 40 + q(7) * 130 : 0);
     const f = block(x, z, 1400);
     if (h > 88) f.highrise(rot(rect(w, d), [x, z], q(8)), h, q(9)); else f.extrude(rot(rect(w, d), [x, z], q(8)), [], 0, h, h > 60 ? 'glass' : 'mid', q(9));
@@ -681,9 +682,8 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   const walls = new Walls();
   const drive = map.roads.filter((r) => r.k !== 'service');
   const near = (ways: Way[], pad: (w: Way) => number) => {
-    const boxes = ways.flatMap((w) => w.p.slice(1).map((b, i) => ({ a: w.p[i], b, r: pad(w) })));
-    return (x: number, z: number) => boxes.some(({ a, b, r }) =>
-      x > Math.min(a[0], b[0]) - r && x < Math.max(a[0], b[0]) + r && z > Math.min(a[1], b[1]) - r && z < Math.max(a[1], b[1]) + r && segDist(x, z, a, b) < r);
+    const segments = roadGrid(ways, pad);
+    return (x: number, z: number) => segments.at(x, z).some(({ a, b, r }) => segDist(x, z, a, b) < r);
   };
   const onRoad = near(drive, () => 2.5);
   for (const b of map.buildings) if (b.m < 3) walls.addRing(b.p, onRoad);
@@ -709,7 +709,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     for (let k = 0; k < n; k++) { const p = at(k), q = at(k + 1), m: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; if (crossing(...m) && !deck(...m)) walls.add(p, q, true); }
   });
   /** In the water, and not on a bridge over it. */
-  const sunk = (x: number, z: number) => map.water.some((r) => pointIn(x, z, r)) && !deck(x, z, 0.1);
+  const sunk = (x: number, z: number) => onWater(x, z) && !deck(x, z, 0.1);
   const { minX, maxX, minZ, maxZ } = map.bounds;
   walls.addRing([[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]], () => false);
 
@@ -756,7 +756,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     const pos: number[] = [], side: number[] = [];
     for (const [a, b] of quay) {
       const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nx = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l;
-      const o = map.water.some((r) => pointIn(mx + nx, mz + nz, r)) ? 0.24 : -0.24;
+      const o = onWater(mx + nx, mz + nz) ? 0.24 : -0.24;
       for (const [p, s] of [[a, -1], [b, -1], [b, 1], [a, -1], [b, 1], [a, 1]] as const) { pos.push(p[0] + nx * o, 0.3, p[1] + nz * o); side.push(s); }
     }
     const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('side', new THREE.Float32BufferAttribute(side, 1));
@@ -791,7 +791,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   sky.renderOrder = -30;
   sky.frustumCulled = false;
   scene.add(sky);
-  { const kerbs = buildKerbs(map.roads, street.crossings, (x, z) => !map.water.some((r) => pointIn(x, z, r)), new THREE.Color(FOG), FOG_DENSITY); kerbs.traverse((o) => o.layers.set(GROUND_LAYER)); scene.add(kerbs); }
+  { const kerbs = buildKerbs(map.roads, street, (x, z) => !onWater(x, z), new THREE.Color(FOG), FOG_DENSITY); kerbs.traverse((o) => o.layers.set(GROUND_LAYER)); scene.add(kerbs); }
   buildNanjing(map, scene, walls, street.trunks);
   buildLilong(scene, walls, street.lamps);
   fuse(scene);

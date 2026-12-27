@@ -3,20 +3,16 @@ import * as THREE from 'three';
 import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
 import { tex } from './load';
 import { segDist, type P2, type Way } from './nav';
-import type { Crossing } from './street';
+import type { Street } from './street';
 
 const TILE = 120, STEP = 1.2;
 /** Across the kerb, from the gutter outwards: distance, height, brightness. Behind the stone the paving falls back to street level. */
 const PROFILE = [[0, 0, 0.45], [0.012, 0.115, 0.85], [0.035, 0.135, 1.35], [0.17, 0.135, 1.2], [0.176, 0.13, 0.75], [0.4, 0, 1]];
 
-export function buildKerbs(roads: Way[], crossings: Crossing[], dry: (x: number, z: number) => boolean, fog: THREE.Color, density: number) {
-  const ways = roads.filter((r) => !r.b && r.k !== 'service'), cells = new Map<string, { a: P2; b: P2; r: number; w: Way }[]>(), key = (x: number, z: number) => `${Math.floor(x / 30)},${Math.floor(z / 30)}`;
-  for (const w of roads) for (let i = 1; i < w.p.length; i++) {
-    const a = w.p[i - 1], b = w.p[i], r = w.w / 2, pad = r + 2;
-    for (let x = Math.floor((Math.min(a[0], b[0]) - pad) / 30); x <= Math.floor((Math.max(a[0], b[0]) + pad) / 30); x++) for (let z = Math.floor((Math.min(a[1], b[1]) - pad) / 30); z <= Math.floor((Math.max(a[1], b[1]) + pad) / 30); z++) { const k = `${x},${z}`, l = cells.get(k); if (l) l.push({ a, b, r, w }); else cells.set(k, [{ a, b, r, w }]); }
-  }
-  const open = (x: number, z: number) => !(cells.get(key(x, z)) ?? []).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.16) && dry(x, z) &&
-    !crossings.some((c) => { const dx = x - c.x, dz = z - c.z; return Math.abs(dx) < 14 && Math.abs(dz) < 14 && Math.abs(dx * c.ux + dz * c.uz) < 2.7 && Math.abs(dz * c.ux - dx * c.uz) < c.half + 1.4; });
+export function buildKerbs(roads: Way[], street: Pick<Street, 'roadsAt' | 'crossingsAt'>, dry: (x: number, z: number) => boolean, fog: THREE.Color, density: number) {
+  const ways = roads.filter((r) => !r.b && r.k !== 'service');
+  const open = (x: number, z: number) => !street.roadsAt(x, z).some((s) => segDist(x, z, s.a, s.b) < s.r + 0.16) && dry(x, z) &&
+    !street.crossingsAt(x, z).some((c) => { const dx = x - c.x, dz = z - c.z; return Math.abs(dx) < 14 && Math.abs(dz) < 14 && Math.abs(dx * c.ux + dz * c.uz) < 2.7 && Math.abs(dz * c.ux - dx * c.uz) < c.half + 1.4; });
   const tiles = new Map<string, { pos: number[]; uv: number[]; col: number[]; idx: number[] }>();
   for (const w of ways) for (let i = 1; i < w.p.length; i++) {
     const a = w.p[i - 1], b = w.p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
