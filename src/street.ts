@@ -492,11 +492,25 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
     const { x,z }=trees[i];
     if (x < -1100 && z > 390 && overhead.some(w=>w.p.some((b,k)=>k>0 && segDist(x,z,w.p[k-1],b)<w.w/2+4))) trees[i].k = Math.min(.62, trees[i].k ?? 1);
   }
-  HABITS.forEach((limbs, h) => {
-    const own = trees.filter((q) => Math.floor(rnd(q.x * 0.7 + q.z * 1.3) * 3) === h);
-    place(own, trunk(true, limbs), bark, { far: trunk(false, limbs), d0: 45, d1: 420, dry: true });
-    place(own, crown(460, 0.82, limbs), leaves, { far: crown(130, 1.35, limbs), d0: 45, d1: 1050 });
-  });
+  // All three habits go in one draw: the other two are kept as offsets, and the place where a tree stands picks one.
+  for (const m of [leaves, bark]) {
+    const before = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => {
+      before.call(m, sh, r);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tall, wide;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+      { float h = fract(dot(instanceMatrix[3].xz, vec2(.2371, .3713))); transformed += h < .333 ? vec3(0.) : h < .667 ? tall : wide; }
+      #endif`);
+    };
+  }
+  const habits = (grow: (limbs: THREE.Vector3[]) => THREE.BufferGeometry) => {
+    const [g, ...rest] = HABITS.map(grow), p = g.attributes.position.array;
+    rest.forEach((o, k) => g.setAttribute(['tall', 'wide'][k], new THREE.BufferAttribute(Float32Array.from(o.attributes.position.array, (v, i) => v - p[i]), 3)));
+    g.computeBoundingSphere(); g.boundingSphere!.radius += 2;
+    return g;
+  };
+  place(trees, habits((l) => trunk(true, l)), bark, { far: habits((l) => trunk(false, l)), d0: 45, d1: 420, dry: true });
+  place(trees, habits((l) => crown(460, 0.82, l)), leaves, { far: habits((l) => crown(130, 1.35, l)), d0: 45, d1: 1050 });
   place(trees, new THREE.CircleGeometry(0.75, 4, Math.PI / 4).rotateX(-Math.PI / 2), pitMaterial(), { ground: -12.5, d1: 160 });
   place(planters, planter(), parts, { d1: 200, dry: true });
   place(planters, cover(), leaves, { d1: 90, dry: true });

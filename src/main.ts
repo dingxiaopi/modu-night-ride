@@ -1812,7 +1812,7 @@ function tick(dt: number, view = shot) {
   updateHud(dt);
   updateShow(dt);
   updateWeather(dt);
-  { const list = movers(); for (const c of crowds) c.update(dt, camera.position, list); }
+  { const list = movers(); camera.updateMatrixWorld(); for (const c of crowds) c.update(dt, camera, list); }
   let shore = 999;
   for (const v of street.views) shore = Math.min(shore, camDist(v));
   mirror.tune(shore, quality.value, !!photo || !!view || !playing || visit >= 0);

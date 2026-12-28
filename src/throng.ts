@@ -19,7 +19,7 @@ const PARTS = ['body', 'head', 'opacity'], WALK = 16, STAND = 20, WET = 8, WIDE 
 /** Where each cycle starts in the texture: walk, stand, walk under an umbrella, stand under one. */
 const START = [0, WALK, WALK + STAND, WALK * 2 + STAND], FRAMES = WALK * 2 + STAND + WET;
 
-interface Film { geo: THREE.InstancedBufferGeometry; mesh: THREE.Mesh; put: THREE.InstancedBufferAttribute; play: THREE.InstancedBufferAttribute; dye: THREE.InstancedBufferAttribute; glow: THREE.InstancedBufferAttribute; n: number }
+interface Film { geo: THREE.InstancedBufferGeometry; mesh: THREE.Mesh; /** One buffer for everything that changes, so that each film is one upload a frame. */ data: THREE.InstancedInterleavedBuffer; put: THREE.InterleavedBufferAttribute; play: THREE.InterleavedBufferAttribute; dye: THREE.InterleavedBufferAttribute; glow: THREE.InterleavedBufferAttribute; n: number }
 interface Actor { near: Film; far: Film; speed: number; stride: number; hand: Float32Array }
 interface Walker {
   who: number; s: number; off: number; lane: number; dir: number; v: number; face: number; phase: number; size: number; dye: number[]; /** Brightness of trousers or skirt. */ legs: number; block: Block;
@@ -82,10 +82,10 @@ async function record(name: string, index: number, of: number, map: THREE.Textur
       spans.push([index_.length, g.index!.count]); for (const i of g.index!.array) index_.push(base + i);
       base += g.attributes.position.count;
     }
-    const geo = new THREE.InstancedBufferGeometry(), attr = (size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
+    const geo = new THREE.InstancedBufferGeometry(), data = new THREE.InstancedInterleavedBuffer(new Float32Array(max * 14), 14), attr = (size: number, at: number) => new THREE.InterleavedBufferAttribute(data, size, at); data.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(q.total * 3), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(q.total * 3), 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('vid', new THREE.Float32BufferAttribute(id, 1)); geo.setAttribute('part', new THREE.Float32BufferAttribute(part, 1)); geo.setAttribute('leg', new THREE.Float32BufferAttribute(leg, 1)); geo.setIndex(index_); if (q.sharp) spans.forEach(([a, n], i) => geo.addGroup(a, n, i));
-    const put = attr(4), play = attr(4), dye = attr(3), glow = attr(3); geo.setAttribute('glow', glow); geo.setAttribute('put', put); geo.setAttribute('play', play); geo.setAttribute('dye', dye); geo.instanceCount = 0;
+    const put = attr(4, 0), play = attr(4, 4), dye = attr(3, 8), glow = attr(3, 11); geo.setAttribute('glow', glow); geo.setAttribute('put', put); geo.setAttribute('play', play); geo.setAttribute('dye', dye); geo.instanceCount = 0;
     const u = { tMove: { value: moves[which][0] }, tTurn: { value: moves[which][1] }, count: { value: q.total } };
     // Up close everyone wears the full-size pictures the other passers-by already keep on the card; further off, one small shared sheet.
     const dress = (mat: THREE.MeshStandardMaterial) => { mat.customProgramCacheKey = () => 'throng'; mat.onBeforeCompile = (sh) => {
@@ -106,7 +106,7 @@ async function record(name: string, index: number, of: number, map: THREE.Textur
     const mat = q.sharp ? q.skins.map((m) => { const from = m.material as THREE.MeshStandardMaterial; return dress(new THREE.MeshStandardMaterial({ map: from.map, normalMap: from.normalMap, normalScale: from.normalScale.clone(), roughness: from.name.startsWith('head') ? 0.62 : 0.84, alphaTest: from.name.startsWith('opacity') ? 0.4 : 0, side: from.name.startsWith('opacity') ? THREE.DoubleSide : from.side })); })
       : dress(new THREE.MeshStandardMaterial({ map, roughness: 0.82, alphaTest: 0.4, side: THREE.DoubleSide }));
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.name = `throng ${name}`; lampLit(mesh);
-    return { geo, mesh, put, play, dye, glow, n: 0 };
+    return { geo, mesh, data, put, play, dye, glow, n: 0 };
   });
   const speed = speeds.get(walk)!;
   return { near: made[0], far: made[made.length - 1], speed, stride: speed * clips.get(walk)!.duration, hand };
@@ -121,7 +121,7 @@ export class Throng {
   constructor(private spine: Spine[], private room: (s: number, side: number) => number, blocks: Block[], private fixed: Obstacle[], private light: boolean, private o: { name: string; /** People leaning on the rail: where, how far out, facing which side. */ gaze?: { s: number; off: number; side: number }[]; /** Light from one side only, instead of from the nearer wall. */ sun?: { side: number; k: number } } = { name: 'throng' }) {
     const rnd = Math.random, size = light ? 6 : CAST.length; let deck: number[] = [];
     const deal = () => { if (!deck.length) { deck = Array.from({ length: size }, (_, i) => i); for (let i = size - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; } } return deck.pop()!; }; // everybody has a turn before anyone comes round again
-        for (const block of blocks) {
+    for (const block of blocks) {
       const add = (s: number, off: number, over: Partial<Walker> = {}) => { const w: Walker = { who: deal(), s, off, lane: off, dir: rnd() < 0.5 ? 1 : -1, v: 0.88 + rnd() * 0.24, face: 0, phase: rnd() * 40, size: 0.94 + rnd() * 0.11, dye: DYES[Math.floor(rnd() * DYES.length)], legs: [1, 1, 0.62, 0.8, 1.15][Math.floor(rnd() * 5)], gx: 0, gz: 0, glow: 0, block, still: null, mate: null, bag: rnd() < 0.36 ? Math.floor(rnd() * 4) : -1, x: 0, z: 0, d: 0, push: 0, brolly: Math.floor(rnd() * CLOTH.length), ...over }; this.walkers.push(w); return w; };
       for (const g of o.gaze ?? []) if (g.s >= block.a && g.s < block.b) add(g.s, g.off, { still: g.side * (Math.PI / 2) + (rnd() - 0.5) * 0.7, bag: -1 });
       let left = block.count;
@@ -154,9 +154,10 @@ export class Throng {
     this.blobs.frustumCulled = false; this.blobs.renderOrder = -11; this.blobs.layers.set(GROUND_LAYER); group.add(this.blobs);
     scene.add(group); this.group = group; this.ready = true;
   }
-  group: THREE.Group | null = null;
-  update(dt: number, eye: { x: number; z: number }, movers: Blocker[]) {
+  group: THREE.Group | null = null; private view = new THREE.Frustum(); private PV = new THREE.Matrix4();
+  update(dt: number, camera: THREE.PerspectiveCamera, movers: Blocker[]) {
     if (!this.ready) return;
+    const eye = camera.position, sides = this.view.setFromProjectionMatrix(this.PV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).planes;
     const S = this.spine, mid = S[Math.floor(S.length / 2)], seen = Math.hypot(eye.x - mid.x, eye.z - mid.z) < S.length / 2 + 260;
     this.group!.visible = seen; this.near.length = 0; if (!seen) return;
     // things that move, in street coordinates
@@ -198,18 +199,19 @@ export class Throng {
     const carried = this.bags.map(() => 0), wet = rain.value > 0.15 ? 1 : 0, open = THREE.MathUtils.smoothstep(rain.value, 0.12, 0.3); let covers = 0, blobs = 0;
     for (const w of this.walkers) {
       if (w.d > 240) continue;
+      if (w.d < 60) this.near.push(w);
+      { let out = false; for (let i = 0; i < 4; i++) { const { normal: q, constant: c } = sides[i]; if (q.x * w.x + q.z * w.z + c < -2.4) { out = true; break; } } if (out) continue; } // beside or behind the camera; the margin covers the reflection underfoot
       const a = this.actors[w.who], f = w.d < 24 ? a.near : a.far, n = f.n++, still = w.still !== null, span = still ? (wet ? WET : STAND) : WALK, first = START[(still ? 1 : 0) + (wet ? 2 : 0)];
       let u = still ? (w.phase / 5) % 2 : ((w.phase % 1) + 1) % 1; if (still) u = (u > 1 ? 2 - u : u) * (span - 1); else u *= span;
       const k = Math.min(span - 1, Math.floor(u)), next = still ? Math.min(span - 1, k + 1) : (k + 1) % span, mix = u - k;
       f.put.setXYZW(n, w.x, w.z, w.face, w.size); f.play.setXYZW(n, first + k, first + next, mix, w.legs); f.glow.setXYZ(n, w.gx, w.gz, w.glow); f.dye.setXYZ(n, w.dye[0], w.dye[1], w.dye[2]);
       const D = this.D, s = Math.sin(w.face), c = Math.cos(w.face);
       D.scale.setScalar(1); D.rotation.set(0, 0, 0); D.position.set(w.x, 0, w.z); D.updateMatrix(); this.blobs.setMatrixAt(blobs++, D.matrix);
-      if (w.d < 60) this.near.push(w);
       if (w.bag >= 0 && w.d < 45 && !still) { const h = a.hand, i = (first + k) * 3, j = (first + next) * 3, x = (h[i] + (h[j] - h[i]) * mix) * w.size, y = (h[i + 1] + (h[j + 1] - h[i + 1]) * mix) * w.size, z = (h[i + 2] + (h[j + 2] - h[i + 2]) * mix) * w.size;
         D.position.set(w.x + x * c + z * s, y, w.z - x * s + z * c); D.rotation.set(THREE.MathUtils.clamp(-z * 0.5, -0.3, 0.3), w.face, 0, 'YXZ'); D.updateMatrix(); this.bags[w.bag].setMatrixAt(carried[w.bag]++, D.matrix); }
       if (open) { D.position.set(w.x - c * 0.13 + s * 0.2, 1.93, w.z + s * 0.13 + c * 0.2); D.rotation.set(0.1, w.face, 0, 'YXZ'); D.scale.set(open, 1, open); D.updateMatrix(); this.covers.setMatrixAt(covers++, D.matrix); }
     }
-    for (const a of this.actors) for (const f of a.near === a.far ? [a.far] : [a.near, a.far]) { f.geo.instanceCount = f.n; f.mesh.visible = f.n > 0; f.put.needsUpdate = f.play.needsUpdate = f.dye.needsUpdate = f.glow.needsUpdate = true; }
+    for (const a of this.actors) for (const f of a.near === a.far ? [a.far] : [a.near, a.far]) { f.geo.instanceCount = f.n; f.mesh.visible = f.n > 0; if (f.n) { f.data.clearUpdateRanges(); f.data.addUpdateRange(0, f.n * 14); f.data.needsUpdate = true; } }
     this.bags.forEach((b, i) => { b.count = carried[i]; b.instanceMatrix.needsUpdate = true; }); this.covers.count = covers; this.covers.instanceMatrix.needsUpdate = true; this.blobs.count = blobs; this.blobs.instanceMatrix.needsUpdate = true;
   }
 }
