@@ -33,21 +33,35 @@ function materials() {
   const local = (m: THREE.Material, key: string, body: string, pars = '') => { m.customProgramCacheKey = () => key; m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vS, vM; varying float vH;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvS = position; vM = normal; vH = 0.;
       #ifdef USE_INSTANCING\n vH = fract(sin(dot(instanceMatrix[3].xz, vec2(12.99, 78.23))) * 4375.8);\n #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vS, vM; varying float vH; float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); } float ns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hs(i), hs(i + vec2(1., 0.)), f.x), mix(hs(i + vec2(0., 1.)), hs(i + 1.), f.x), f.y); } ${pars}`).replace('#include <color_fragment>', `#include <color_fragment>\n${body}`); }; return m; };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vS, vM; varying float vH; float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); } float ns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hs(i), hs(i + vec2(1., 0.)), f.x), mix(hs(i + vec2(0., 1.)), hs(i + 1.), f.x), f.y); } float relief = 0.; ${pars}`).replace('#include <color_fragment>', `#include <color_fragment>\n${body}`)
+      // `relief` is a height in metres that the finish leaves behind; it tilts the light a little
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n#ifdef STANDARD\n{ vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), a = cross(dy, normal), b = cross(normal, dx); float d = dot(dx, a); vec3 g = sign(d) * (dFdx(relief) * a + dFdy(relief) * b); normal = normalize(abs(d) * normal - g + normal * 1e-9); }\n#endif`); }; return m; };
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, ...o });
   const age = 'float damp = ns(vec2(vS.x + vS.z + vH * 40., vS.y * .35) * 1.6); diffuseColor.rgb *= mix(.55, 1.08, smoothstep(0., 1.3, vS.y + damp * .8)) * (.78 + .34 * damp);';
   return {
     // Flemish-looking courses, pale pointing, no two bricks alike; damp creeping up from the ground
     brick: local(std({ roughness: 0.9 }), 'll-brick', `{ vec3 n = abs(vM); vec2 q = vec2(n.x > n.z ? vS.z : vS.x, vS.y), c = vec2(.25, .072), id = vec2(0., floor(q.y / c.y)); q.x += .125 * mod(id.y, 2.); id.x = floor(q.x / c.x); vec2 f = fract(q / c) * c, w = fwidth(q) + 1e-4, e = min(f, c - f);
       float fade = 1. - smoothstep(.02, .07, max(w.x, w.y)), m = max(clamp(.5 - (e.x - .006) / w.x, 0., 1.), clamp(.5 - (e.y - .006) / w.y, 0., 1.)); float r = hs(id + floor(vH * 90.));
-      diffuseColor.rgb *= mix(1., .72 + .5 * r, fade); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .4, .36), m * .55 * fade); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, .82, .66), step(.8, r) * .5 * fade); ${age}
+      vec2 at = id * c + f; float rough = ns(at * vec2(38., 60.)) * .6 + ns(at * 140.) * .4, wall = ns(q * .55 + vH * 31.), chip = smoothstep(.7, .85, ns(at * vec2(16., 30.) + r * 9.)) * fade;
+      bool grey = diffuseColor.r < diffuseColor.b * 2.2; if (grey) diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.33)) * vec3(.74, .9, 1.1), .85); /* blue-grey stock brick */
+      diffuseColor.rgb *= mix(1., (.5 + .72 * r) * (.8 + .38 * rough), fade); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * (grey ? vec3(1.25, .92, .78) : vec3(1.2, .8, .66)), step(.86, r) * .5 * fade); diffuseColor.rgb *= 1. - .35 * chip;
+      float lip = clamp((f.y - c.y + .02) / .014, 0., 1.) * fade; /* shade under each course */
+      vec3 lime = mix(vec3(.2, .19, .17), vec3(.36, .34, .3), wall) * (.7 + .5 * ns(q * 23.)); diffuseColor.rgb = mix(diffuseColor.rgb, lime, m * .62 * fade); diffuseColor.rgb *= 1. - .22 * lip * (1. - m);
+      relief = (-.004 * m - .0025 * chip + .0012 * rough) * fade;
+      diffuseColor.rgb *= .74 + .5 * wall; float salt = smoothstep(.6, .82, ns(q * vec2(1.1, 1.9) + vH * 13.)) * smoothstep(2.6, .5, q.y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .33, .3), salt * .32 * (.5 + rough)); /* salts bloom where the damp dries out */
+      float drip = smoothstep(.55, .85, ns(vec2(q.x * 3.1 + vH * 50., q.y * .22))); diffuseColor.rgb *= 1. - .34 * drip * smoothstep(.8, 3., q.y); ${age}
       float seep = ns(vec2(q.x * 5. + 90. * vH, q.y * .65)) * .45 + .55 * damp;
       float moss = smoothstep(.4, .78, seep - max(0.,q.y-.25) * .42);
       diffuseColor.rgb *= mix(vec3(1.), vec3(.34,.48,.25), moss) * (.86 + .23 * vH);
       diffuseColor.rgb *= 1. - .3 * smoothstep(.62,.92,seep) * fade; }`),
     tile: local(std({ roughness: 0.75 }), 'll-tile', `{ float s = length(vec2(vS.z, vS.y)), u = vS.x / .2, wu = fwidth(u), rib = mix(.5 + .5 * cos(u * 6.2832), .5, smoothstep(.3, 1., wu)), v = s / .15, wv = fwidth(v), lap = mix(smoothstep(0., .25, fract(v)), .85, smoothstep(.3, 1., wv));
       diffuseColor.rgb *= (.45 + 1.05 * rib) * (.55 + .5 * lap) * (.75 + .5 * hs(floor(vec2(u, v)))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .07, .035), smoothstep(.62, .85, ns(vS.xz * .9 + vH * 20.)) * .6); }`),
-    solid: local(std({ roughness: 0.7 }), 'll-solid', age),
+    // render, paint and iron: rain streaks below ledges, hairline cracks, knocked corners low down. Only pale render takes the full treatment.
+    solid: local(std({ roughness: 0.7 }), 'll-solid', `{ ${age} vec3 n = abs(vM); vec2 q = vec2(n.x > n.z ? vS.z : vS.x, vS.y); vec3 c0 = diffuseColor.rgb; float hi = max(c0.r, max(c0.g, c0.b)), pale = smoothstep(.1, .24, dot(c0, vec3(.33))) * smoothstep(.86, .76, (hi - min(c0.r, c0.b)) / hi), near = 1. - smoothstep(.01, .05, max(fwidth(q.x), fwidth(q.y)));
+      float grain = ns(q * 55.) * .5 + ns(q * 130.) * .5, cloud = ns(q * 1.3 + vH * 17.) * .6 + ns(q * 4.1) * .4, run = smoothstep(.45, .85, ns(vec2(q.x * 9. + vH * 30., q.y * .5))) * step(n.y, .5);
+      vec3 c = mix(c0, dot(c0, vec3(.33)) * vec3(1.0, .98, .92), .7) * (.62 + .5 * cloud) * (.9 + .2 * grain * near); c *= 1. - .38 * run; c *= mix(1., .62, smoothstep(.55, 0., vS.y));
+      float crack = (1. - smoothstep(.0, .035, abs(ns(q * 2.3 + 5.) - .5))) * smoothstep(.55, .7, ns(q * .9 + vH * 9.)) * near, gone = smoothstep(.73, .77, ns(q * vec2(5., 6.) + vH * 21.)) * smoothstep(1.5, .3, vS.y) * step(n.y, .5);
+      c *= 1. - .4 * crack; c = mix(c, vec3(.13, .115, .1) * (.7 + .6 * grain), gone * .8); diffuseColor.rgb = mix(c0 * (.88 + .24 * cloud), c, pale); relief = pale * (.0012 * grain * near - .003 * gone - .001 * crack); }`),
     pane: local(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'll-pane', `{ vec3 n = abs(vM); float u = n.x > n.z ? vS.z : vS.x; bool shop = vColor.g < .75; vec2 room = vec2(floor(vS.y / 3.) + (vM.z > 0. ? 7. : 0.) + (shop ? 0. : step(0., u) * step(vM.z, .5) * 3.), vH * 61.); float r = hs(room), lit = step(.42, r), y = fract(vS.y / 3.);
       vec3 tone = r > .93 ? vec3(.5, .72, 1.) : mix(vec3(1., .55, .22), vec3(1., .76, .46), hs(room + 4.)); float cloth = step(fract(u * .55 + r), .3 + .3 * hs(room + 2.)), fold = .8 + .2 * sin(u * 70.);
       vec3 c = mix(vec3(.012, .014, .018), tone * (.34 + .3 * hs(room + 8.)) * mix(1.15, .6, y), lit); c = mix(c, c * vec3(.9, .55, .42) * fold, cloth * lit);

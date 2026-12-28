@@ -14,6 +14,9 @@ const shops = [
   ['沪上咖啡', '生椰拿铁', '晚间特调', '#453122', '#f3b271'],
 ];
 
+/** Where the stalls stand, so that no shop sign is painted behind one. */
+export const stalls = { value: Array.from({ length: 24 }, () => new THREE.Vector2(1e5, 1e5)) };
+
 /** A single atlas for the fascia, lit counter and pavement board of each business. */
 function storefrontSheet() {
   const canvas = document.createElement('canvas'),
@@ -73,20 +76,25 @@ function storefrontSheet() {
   return map;
 }
 
-type Face = { d: number; n: P2; x: number; z: number };
+type Face = { d: number; n: P2; x: number; z: number; /** Metres to the middle of the main door. */ door: number };
 export function shoppingStreet(scene: THREE.Scene, walls: Walls, length: number, wallAt: (i: number, side: number) => Face | null) {
   const prints: THREE.BufferGeometry[] = [],
     trim: THREE.BufferGeometry[] = [],
     queues: THREE.Matrix4[] = [];
+  const spots: [string, number, number, number][] = []; // where each stands, for tests
   let shop = 0;
-  for (const side of [-1, 1])
+  for (const side of [-1, 1]) {
+    shop = side === 1 ? 2 : 0; // 春江茶室 and 永宁百货 can be entered: src/visits.ts has them first in their rows
     for (let i = side === 1 ? 32 : 46; i < length - 6; i += 23) {
-      const f = wallAt(i, side),
-        a = wallAt(i - 4, side),
-        b = wallAt(i + 4, side);
+      const slot = i; // a few metres either way, clear of doors
+      const i_ = [0, 4, -4, 7, -7].map((d) => slot + d).find((q) => q < length - 6 && (wallAt(q, side)?.door ?? 0) > 5.5) ?? slot;
+      const f = wallAt(i_, side),
+        a = wallAt(i_ - 4, side),
+        b = wallAt(i_ + 4, side);
       if (!f || !a || !b || f.d < 10 || Math.abs(a.d - b.d) > 1.9 || Math.abs(f.d - a.d) > 1.2) continue;
       const k = shop++ % shops.length,
         [nx, nz] = f.n;
+      spots.push([shops[k][0], +f.x.toFixed(1), +f.z.toFixed(1), i_ - slot]);
       const world = new THREE.Matrix4().makeRotationY(Math.atan2(nx, nz)).setPosition(f.x, 0, f.z);
       const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: string) => {
         const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z).applyMatrix4(world);
@@ -120,9 +128,12 @@ export function shoppingStreet(scene: THREE.Scene, walls: Walls, length: number,
       walls.add(point(2.96, 1.44), point(2.96, 2.4), true);
       if (f.d > 11.5) queues.push(world);
     }
+  }
+  spots.slice(0, 24).forEach(([, x, z], i) => stalls.value[i].set(x, z));
   if (!prints.length) return;
   const group = new THREE.Group();
   group.name = '南京路沿街店铺';
+  group.userData.at = spots;
   scene.add(group);
   group.add(new THREE.Mesh(mergeGeometries(prints), new THREE.MeshBasicMaterial({ map: storefrontSheet(), color: new THREE.Color(1.5, 1.35, 1.18) })));
   const frame = new THREE.Mesh(mergeGeometries(trim), new THREE.MeshStandardMaterial({ vertexColors: true }));

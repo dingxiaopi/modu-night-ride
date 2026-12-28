@@ -1,5 +1,6 @@
 // The trolleybus circuit round the Bund: its route, the overhead wires with their poles, and the two trolley poles on the roof of every vehicle.
 import * as THREE from 'three';
+import { seeThrough } from './veil';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FOG, FOG_DENSITY, GROUND_LAYER } from './city';
 import type { Graph, P2, Walls } from './nav';
@@ -53,7 +54,7 @@ export function buildCircuit(graph: Graph, scene: THREE.Scene, street: Street, w
     tube([V(0, 5.35, 0.06), V(0, 5.5, 0.5), V(0, 5.95, 0.62), V(0, 6.06, 0.34), V(0, 5.9, 0.24)], 0.014, GREEN, 18), // wrought scroll
     ...[-GAUGE, GAUGE].flatMap((o) => [tint(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 5).translate(0, WIRE + 0.25, 3 + o), IRON), tint(new THREE.CylinderGeometry(0.045, 0.045, 0.09, 8).translate(0, WIRE + 0.3, 3 + o), 0x5a2c18)]),
     tint(new THREE.BoxGeometry(0.03, 0.03, GAUGE * 2 + 0.2).translate(0, WIRE + 0.17, 3), IRON)]);
-  const all = new THREE.InstancedMesh(post, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }), posts.length), d = new THREE.Object3D();
+  const all = new THREE.InstancedMesh(post, seeThrough(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 })), posts.length), d = new THREE.Object3D();
   posts.forEach((p, i) => { d.position.set(p.x, 0, p.z); d.rotation.y = p.r; d.scale.set(1, 1, p.k); d.updateMatrix(); all.setMatrixAt(i, d.matrix); });
   all.computeBoundingSphere(); all.name = 'trolley poles'; all.layers.set(GROUND_LAYER); scene.add(all);
   // the wires: ribbons that never get thinner than a pixel, only fainter

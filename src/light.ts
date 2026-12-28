@@ -155,7 +155,7 @@ class Shadows {
 }
 export function lampShadows(scene: THREE.Object3D, lamps: P2[], trunks: P2[]) {
   for (const l of lamps) { const k = cell(...l); grid.set(k, [...(grid.get(k) ?? []), l]); }
-  const still = new Shadows(trunks.length), people = new Shadows(160);
+  const still = new Shadows(trunks.length), people = new Shadows(320);
   for (const [x, z] of trunks) still.add(x, z, 5, 0.42, false, 1);
   still.done();
   scene.add(still.mesh, people.mesh);

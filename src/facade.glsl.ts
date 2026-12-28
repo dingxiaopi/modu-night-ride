@@ -12,7 +12,7 @@ float cityGlow(vec3 ro, vec3 rd, float t){
 const vec3 GLOW = vec3(.078, .043, .05);`;
 
 export const FACADE_PARS = /* glsl */ `
-uniform float time, show; uniform sampler2D tPlaster, tBrick, tSign, tScreen, tFolk;
+uniform vec2 stalls[24]; uniform float time, show; uniform sampler2D tPlaster, tBrick, tSign, tScreen, tFolk;
 varying vec2 vF, vE; varying vec3 vI; varying vec3 vWp; varying vec3 vWn;
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float box(vec2 f, vec2 lo, vec2 hi, vec2 w){ vec2 s = smoothstep(lo - w, lo + w, f) * (1. - smoothstep(hi - w, hi + w, f)); return s.x * s.y; }
@@ -31,17 +31,37 @@ vec4 person(vec2 q, float row, float id){ if (abs(q.x) > .465 || q.y < .01 || q.
   return folk(vec2((floor(fract(id * 7.13) * 8.) + .5 + q.x / .95) / 8., (row + 1. - q.y / 1.9) / 4.)); }
 vec4 rail(vec2 q, float id){ if (q.y < 0. || q.y > 1.) return vec4(0.); return folk(vec2((clamp(fract(q.x / 2.), .01, .99) + (id > .62 ? 1. : 0.)) * .5, .75 + (1. - q.y) * .123)); } // 2 x 1 m of clothes or folded things
 vec4 shelf(vec2 q, float id){ return folk(vec2((clamp(fract(q.x / 1.74), .005, .995) + step(.5, id)) * .5, .876 + (1. - fract(q.y)) * .123)); } // groceries, one board per unit of y
+const int NJ_SHOPS[16] = int[16](0, 4, 9, 10, 11, 16, 17, 18, 20, 23, 25, 29, 37, 39, 45, 47); // the trades fit for Nanjing Road, as places in SHOPS
 // Street shop behind its window: groceries, a noodle house or a boutique.
 vec3 shop(vec2 o, vec3 v, vec3 size, float si, float seed, vec3 tone, uint n){
   v += vec3(1e-4); v.z = max(v.z, .02);
   vec3 t3 = (vec3(v.x > 0. ? size.x : 0., v.y > 0. ? size.y : 0., size.z) - vec3(o, 0.)) / v; float t = min(t3.x, min(t3.y, t3.z)); vec3 p = vec3(o, 0.) + v * t, c;
-  float hue = h21(vec2(si, seed + 6.)); bool food = n < 32u ? ((0xB864063Fu >> n) & 1u) == 1u : ((0x0843u >> (n - 32u)) & 1u) == 1u, grocer = n < 32u ? ((0x69C0u >> n) & 1u) == 1u : ((0x0090u >> (n - 32u)) & 1u) == 1u; // the trade on the sign: bits index SHOPS in city.ts
+  bool books = n == 11u || n == 39u, flora = n == 20u || n == 44u, fine = n == 17u || n == 23u || n == 25u || n == 37u || n == 40u || n == 45u || n == 47u; float blur = smoothstep(.6, 2.6, folkLod);
+  float hue = h21(vec2(si, seed + 6.)); bool food = n < 32u ? ((0xB864063Fu >> n) & 1u) == 1u : ((0x0843u >> (n - 32u)) & 1u) == 1u, grocer = n < 32u ? ((0x69C0u >> n) & 1u) == 1u : ((0x0090u >> (n - 32u)) & 1u) == 1u; if (books) grocer = false; // the trade on the sign: bits index SHOPS in city.ts
   vec3 wall = grocer ? vec3(.52, .53, .52) : food ? mix(vec3(.34, .2, .11), vec3(.42, .34, .24), step(.5, hue)) : mix(vec3(.42, .39, .36), vec3(.2, .22, .23), step(.5, hue));
   if (t == t3.y && v.y > 0.) { vec2 q = fract(p.xz / 1.5) - .5; c = grocer ? vec3(.34) + 2.2 * step(abs(q.x), .06) * step(abs(q.y), .42) : wall * .3 + 3. * smoothstep(.09, .05, length(q)); }
   else if (t == t3.y) { vec2 q = (fract(p.xz / 1.5) - .5) * 1.5; c = (grocer ? vec3(.4) : food ? vec3(.22, .15, .1) : vec3(.3, .27, .24)) * (.45 + .6 * exp(-dot(q, q) * 3.)) * (.8 + .2 * step(.03, min(fract(p.x * 1.6), fract(p.z * 1.6)))); }
   else { bool back = t == t3.z; float u = back ? p.x : p.z, h = size.y - p.y; vec3 base = wall;
-    
-    if (grocer) { if (p.y < 2.2) { float tier = floor(p.y / .44); vec4 f = shelf(vec2(u + tier * .61 + si, p.y / .44), h21(vec2(tier + si, floor((u + tier * .61 + si) / 1.74)))); base = mix(vec3(.13, .135, .14), f.rgb * .85, f.a); } }
+    if (books) { // spines from floor to head height
+      float tier = floor(p.y / .36), y = fract(p.y / .36), w = u / .055, r = h21(vec2(floor(w), tier + si)), tall = .6 + .3 * h21(vec2(floor(w), tier + 9.)); vec3 spine = mix(vec3(.5, .42, .3), .5 + .32 * cos(6.283 * (r + vec3(0., .3, .6))), .45) * (.5 + .7 * h21(vec2(floor(w), tier + 3.)));
+      vec3 near_ = mix(vec3(.05, .035, .025), spine * (.75 + .25 * smoothstep(0., .2, fract(w))), step(y, tall) * step(.08, y)); base = p.y < 2.52 ? mix(near_, mix(vec3(.05, .035, .025), vec3(.3, .25, .19), step(y, .72) * step(.08, y)), blur) : vec3(.26, .17, .1); if (abs(fract(u / 1.1) - .5) > .475 && p.y < 2.52) base = vec3(.2, .12, .07); }
+    else if (flora) { // buckets of cut flowers on stepped stands
+      float tier = floor(p.y / .55), y = fract(p.y / .55); vec2 g = vec2(u / .16, y * 3.4), id = floor(g), e = fract(g) - .5; float r = h21(id + tier * 7. + si), bunch = h21(vec2(floor(u / .5), tier + si)); vec3 petal = bunch < .3 ? vec3(.95, .3, .42) : bunch < .5 ? vec3(1., .8, .3) : bunch < .72 ? vec3(.95, .9, .86) : vec3(.72, .42, .85);
+      vec3 leafy = vec3(.06, .16, .06) * (.6 + .8 * r); base = p.y > 2.2 ? vec3(.3, .34, .28) : y < .32 ? vec3(.42, .44, .43) * (.6 + .4 * sin(u * 12.57)) : mix(mix(leafy, petal * (.6 + .5 * r), smoothstep(.5, .3, length(e)) * step(.3, r)), mix(leafy, petal, .55), blur); }
+    else if (n == 23u) { // a photographer's: framed portraits from waist height up
+      vec2 g = vec2(u / .7, (p.y - .75) / .86), id = floor(g), e = fract(g) - .5; float r = h21(id + si * 3.), a = max(abs(e.x) / .4, abs(e.y) / .43), low = step(.75, p.y) * step(p.y, 2.47);
+      vec3 back_ = mix(vec3(.62, .5, .4), vec3(.36, .5, .6), r) * (1. - .7 * dot(e, e) * 2.), cloth = .3 + .28 * cos(6.283 * (r * 3. + vec3(0., .3, .62))); vec2 h = e - vec2(0., .1);
+      vec3 pic = mix(back_, cloth, step(length((e + vec2(0., .4)) * vec2(1., .8)), .27)); pic = mix(pic, vec3(.72, .5, .38), step(length(h * vec2(1.15, 1.)), .1)); pic = mix(pic, vec3(.06, .045, .04), step(length((h - vec2(0., .035)) * vec2(1.05, 1.1)), .115) * step(.02 + .02 * sin(e.x * 30. + r * 6.), h.y));
+      base = mix(wall * .8, a < .84 ? mix(pic, back_ * .75, blur) : r < .5 ? vec3(.08, .06, .05) : vec3(.62, .48, .24), low * step(a, 1.)); }
+    else if (n == 17u) { // an optician's: rows of spectacles on lit boards
+      vec2 g = vec2(u / .24, (p.y - .95) / .22), id = floor(g), e = (fract(g) - .5) * vec2(.24, .22); float r = h21(id + si), bay = abs(fract(u / 1.92) - .5), ln = length(vec2(abs(e.x) - .038, e.y) * vec2(1., 1.15)), on = step(.95, p.y) * step(p.y, 2.49) * step(bay, .46);
+      vec3 board = vec3(.78, .8, .8) * (.62 + .38 * smoothstep(-.1, .1, e.y)), rim = r < .5 ? vec3(.03) : r < .75 ? vec3(.35, .16, .06) : vec3(.6, .5, .3), glassy_ = r > .8 ? vec3(.08, .09, .1) : board * .82;
+      vec3 one = mix(board, glassy_, step(ln, .03)); one = mix(one, rim, max(step(abs(ln - .031), .006), step(abs(e.x), .012) * step(abs(e.y - .012), .005))); one = mix(one, vec3(.5), step(e.y, -.095)); base = on > .5 ? mix(one, board * .8, blur) : vec3(.2, .22, .24); }
+    else if (fine) { // lit glass shelves with small bright things, set in dark panels
+      float tier = floor((p.y - .9) / .42), y = fract((p.y - .9) / .42), bay = abs(fract(u / 1.8) - .5); vec2 g = vec2(u / .2, y); float r = h21(vec2(floor(g.x), tier + si)), x = abs(fract(g.x) - .5); vec3 panel = mix(vec3(.13, .1, .085), vec3(.3, .31, .33), step(.5, hue));
+      vec3 back_ = mix(vec3(.75, .68, .58), vec3(.6, .7, .8), step(.5, hue)) * (.45 + .55 * y), thing = mix(mix(vec3(.9, .72, .38), vec3(.85, .88, .92), step(.4, r)), mix(vec3(.1), vec3(.6, .14, .2), step(.8, r)), step(.6, r)); float has = step(.22, r) * step(x, .16 + .16 * fract(r * 7.)) * step(y, .2 + .32 * fract(r * 13.)) * step(.05, y);
+      base = bay < .43 && p.y > .9 && p.y < 2.58 ? mix(mix(back_, thing * .8, has), back_ * .8, blur * .6) * mix(.6, 1., step(.05, y)) : panel; }
+    else if (grocer) { if (p.y < 2.2) { float tier = floor(p.y / .44); vec4 f = shelf(vec2(u + tier * .61 + si, p.y / .44), h21(vec2(tier + si, floor((u + tier * .61 + si) / 1.74)))); base = mix(vec3(.13, .135, .14), f.rgb * .85, f.a); } }
     else if (food) base = back && p.y > 1.7 && p.y < 2.5 && abs(p.x - size.x * .5) < 2.1 ? folk(vec2((floor(h21(vec2(si, seed + 1.)) * 4.) + clamp(.5 - (p.x - size.x * .5) / 4.2, .01, .99)) * .25, .5 + (2.5 - p.y) / .8 * .0475)).rgb * 1.5 : base * (.8 + .2 * step(.06, fract(u * 2.5))) * (p.y < 1. ? .6 : 1.); // menu boards over panelling
     else { vec4 f = rail(vec2(u, p.y - .75), h21(vec2(floor(u / 2.) + si, seed))); base = mix(base * (.9 + .1 * smoothstep(.0, .1, abs(p.y - .72))), f.rgb * .85, f.a); } // clothes rails and shelves
     c = base * (.34 + 1.05 * scallop(u, h, 1.5)); }
@@ -55,7 +75,10 @@ vec3 shop(vec2 o, vec3 v, vec3 size, float si, float seed, vec3 tone, uint n){
       c = mix(c, vec3(.9, .85, .78), step(abs(q - .1), .09) * step(.77, d.y) * step(d.y, .85)); c = mix(c, vec3(2.4, 1.5, .7), step(pd, .15) * step(2.22, d.y)); c += vec3(.5, .28, .1) * exp(-pd * 4.) * .5;
     } else if (grocer) { if (i > 0) { float on = step(d.y, 1.35) * step(.7, d.x) * step(d.x, 4.4), tier = floor(d.y / .45); f = shelf(vec2(d.x + tier * .5 + z, d.y / .45), h21(vec2(tier + z, si))); c = mix(c, mix(vec3(.12, .125, .13), f.rgb * .8, f.a), on); } f = person(vec2(q, d.y), step(.86, id), id * 3.7); c = mix(c, f.rgb * lit, f.a * step(.72, id)); }
     else { f = person(vec2(q, d.y), step(.86, id), id * 3.7); c = mix(c, f.rgb * lit, f.a * step(.72, id));
-      if (id < .3) { c = mix(c, vec3(.36, .27, .19) * (.55 + .8 * step(.8, d.y)) * (1. - .5 * step(abs(d.y - .4), .008)), step(abs(q), .6) * step(d.y, .85)); f = rail(vec2(q + .6 + floor(id * 10.) * .3, (d.y - .85) / .9 + .0586), 1.); c = mix(c, f.rgb * .9, f.a * step(abs(q), .56) * step(.85, d.y) * step(d.y, 1.22)); } }
+      if (id < .55 && fine) { float on = step(abs(q), .66); c = mix(c, vec3(.16, .12, .1) * (.8 + .4 * hue), on * step(d.y, .78)); vec2 g = vec2((q + .7) / .12, 0.); float jr = h21(floor(g) + id * 9.); c = mix(c, mix(vec3(.75, .72, .66), mix(vec3(1., .8, .4), vec3(.95), jr) * 1.3, step(abs(fract(g.x) - .5), .2) * step(d.y, .82 + .08 * jr)), on * step(.78, d.y) * step(d.y, 1.0) * .8); c += on * vec3(1.1, .95, .75) * step(abs(d.y - 1.), .012); }
+      else if (id < .45 && flora) { float r = length(vec2(q, (d.y - .95) * 1.1)), a = h21(floor(vec2(q, d.y) * 14.) + id * 30.); c = mix(c, vec3(.45, .46, .44) * (.6 + .5 * step(q, 0.)), step(abs(q), .16 + d.y * .06) * step(d.y, .6)); c = mix(c, mix(vec3(.07, .2, .07), id < .15 ? vec3(.95, .35, .45) : id < .3 ? vec3(1., .85, .4) : vec3(.9), step(.5, a)), smoothstep(.46, .4, r) * step(.55, d.y)); }
+      else if (id < .5 && books) { float on = step(abs(q), .62); c = mix(c, vec3(.2, .125, .07), on * step(d.y, .78)); float r = h21(vec2(floor(q / .17), id * 50.)); c = mix(c, .35 + .35 * cos(6.283 * (r + vec3(0., .33, .6))), on * step(.78, d.y) * step(d.y, .82 + .14 * r)); }
+      else if (id < .3 && !fine && !flora && !books) { c = mix(c, vec3(.36, .27, .19) * (.55 + .8 * step(.8, d.y)) * (1. - .5 * step(abs(d.y - .4), .008)), step(abs(q), .6) * step(d.y, .85)); f = rail(vec2(q + .6 + floor(id * 10.) * .3, (d.y - .85) / .9 + .0586), 1.); c = mix(c, f.rgb * .9, f.a * step(abs(q), .56) * step(.85, d.y) * step(d.y, 1.22)); } }
   }
   return c * tone;
 }
@@ -129,7 +152,8 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   }
   diffuseColor.rgb *= .62; glow += diffuseColor.rgb * vec3(.34, .24, .22); // skyglow; roofs are never pitch black downtown
 } else {
-  bool curtain = st == 2. || st == 5., bund = st == 3. || st == 6., stoneOnly = st > 5.5;
+  bool curtain = st == 2. || st == 5., bund = st == 3. || st == 6., stoneOnly = st > 5.5, front = bund && fract(vI.x) > .2; // front: ground floors turned into shops, on Nanjing Road
+  if (front && st == 6. && vWp.y < 1.) discard; // no plinth across the shop windows
   bool mall = st == 2. && look < -.5 && H < 52. && fract(seed * 97.) < .5; // shopping centres: wide bays, every floor trading
   vec2 cell = curtain ? vec2(mall ? 5.4 : 2.7, 4.1) : (st == 3. ? vec2(3.6, 4.6) : (st == 4. ? vec2(2.4, 3.9) : vec2(3.3, 3.5)));
   vec2 g = vF / cell, id = floor(g), f = fract(g), dg = fwidth(g);
@@ -184,7 +208,7 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
 
   // --- windows
   float dist = length(vWp - cameraPosition), win = 0.;
-  if (!stoneOnly && H - vF.y > .4) {
+  if (!stoneOnly && H - vF.y > .4 && !(front && vF.y < 4.62)) {
     float inset = curtain ? .06 : .24;
     vec2 w2 = dg * .7, f2 = f + vt.xy / vt.z * inset / cell;
     win = box(f, lo, hi, w2);
@@ -254,6 +278,29 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
       float under = box(f, vec2(lo.x - .04, lo.y - .13), vec2(hi.x + .04, lo.y - .05), w2); wall *= 1. - .45 * under * sharp;
     }
   }
+  if (front && st == 3. && vF.y < 4.62) { // plate glass between the stone piers, two bays to a shop, a lit fascia over both
+    float u0 = vE.x - vF.x, L = abs(vE.y); bool door = H > 9. && L > 13.;
+    #define BAY(c) ((c) * 3.6 + u0 > -.12 && (c) * 3.6 + u0 + 3.6 < L + .12 && !(door && (c) * 3.6 + u0 + 3.6 > L * .5 - 3.2 && (c) * 3.6 + u0 < L * .5 + 3.2))
+    float pair = floor(id.x / 2.), half2 = mod(id.x, 2.), other = pair * 2. + 1. - half2; wall *= mix(vec3(1.), vec3(.62, .58, .55), step(vF.y, .4)); // granite footing
+    if (BAY(id.x)) {
+      vec2 m = vec2(f.x * 3.6, vF.y), fw = max(fwidth(vF) * .7, vec2(1e-3)), m2 = m + vt.xy / vt.z * .22; int trade = NJ_SHOPS[(int(pair) * 5 + int(h21(vec2(floor(vE.y), seed * 13.)) * 15.99)) & 15];
+      vec3 tone = mix(vec3(1., .82, .6), vec3(.9, .96, 1.), step(.62, h21(vec2(pair, seed + 3.)))) * (.95 + .25 * h21(vec2(pair, 5.)));
+      float open = box(m, vec2(.3, .4), vec2(3.3, 3.42), fw), glass = box(m2, vec2(.32, .42), vec2(3.28, 3.4), fw) * open;
+      vec3 in5 = shop(vec2(half2 * 3.6 + m2.x, max(m2.y - .12, .01)), vt, vec3(7.2, 3.75, 5.5), pair, seed, tone, uint(trade));
+      float leaf = half2 > .5 ? bar(m2.x, 1.8, .035, fw.x) * step(m2.y, 2.62) : 0., post = max(max(bar(m2.x, .34, .05, fw.x), bar(m2.x, 3.26, .05, fw.x)), max(max(bar(m2.y, 2.66, .035, fw.y), bar(m2.y, .46, .06, fw.y)), leaf));
+      if (half2 > .5) post = max(post, max(bar(abs(m2.x - 1.8), .82, .03, fw.x) * step(m2.y, 2.62), bar(abs(m2.x - 1.8), .12, .016, fw.x) * step(abs(m2.y - 1.35), .32)));
+      vec3 bronze = vec3(.11, .075, .045) * (.8 + .3 * fine); wall = mix(wall, bronze, open); flood *= 1. - open;
+      glow = mix(glow, in5 * 1.05, glass * (1. - post)); glow += open * (1. - glass) * tone * .3; glassy = glass * (1. - post);
+      glow += tone * 1.6 * bar(m.y, 3.36, .022, fw.y) * open; // strip light along the head of the window
+      bool both = BAY(other); float fx0 = half2 * 3.6 + m.x, band = both ? box(vec2(fx0, m.y), vec2(.3, 3.52), vec2(6.9, 4.3), fw) : box(m, vec2(.3, 3.52), vec2(3.3, 4.3), fw), wide = both ? 4.7 : 2.9, free_ = 1., mid_ = both ? 3.6 : 1.8, at = (mid_ + wide * .5 - (both ? fx0 : m.x)) / wide;
+      float hgt = both ? .72 : .456; vec2 su = vec2(at, (m.y - 3.91) / hgt + .5), sc = vec2(-.5 / wide, .041667 / hgt); float inb = step(0., su.x) * step(su.x, 1.) * step(0., su.y) * step(su.y, 1.), nn = float(trade);
+      vec3 sign = textureGrad(tSign, vec2((mod(nn, 2.) + clamp(su.x, .004, .996)) * .5, 1. - (floor(nn / 2.) + 1. - clamp(su.y, .02, .98)) * .041667), dFdx(vF) * sc, dFdy(vF) * sc).rgb;
+      vec3 along = normalize(cross(vec3(0., 1., 0.), vWn)); vec2 centre = vWp.xz + along.xz * ((both ? fx0 : m.x) - mid_) * -1., alt = vWp.xz + along.xz * ((both ? fx0 : m.x) - mid_); if (length(dFdx(centre)) + length(dFdy(centre)) > length(dFdx(alt)) + length(dFdy(alt))) centre = alt; for (int s = 0; s < 24; s++) if (distance(stalls[s], centre) < (both ? 5.4 : 4.)) free_ = 0.; band *= free_; // a stall stands in front: plain stone
+      vec3 board = textureLod(tSign, vec2((mod(nn, 2.) + .012) * .5, 1. - (floor(nn / 2.) + .1) * .041667), 2.).rgb;
+      wall = mix(wall, mix(board, sign, inb) * .5 + .012, band); flood *= 1. - band; glow = mix(glow, board * .5 + sign * inb * 1.25, band); glow += band * tone * .5 * max(bar(m.y, 3.54, .018, fw.y), bar(m.y, 4.28, .018, fw.y));
+      glow += wall * tone * (1. - open) * (1. - band) * .35 * smoothstep(4.6, 1., m.y); // the piers catch the light of the windows
+    }
+  }
   bool triple = st == 6. && H > 5.25 && H < 5.35; // under the porticoes of the Custom House and the old bank: three arches abreast
   if (st == 6. && vE.y < -13. && vF.y < 1.2 && abs(vE.x + vE.y * .5) < 1.8) discard; // the plinth stops at the doorstep
   if (((st == 3. && H > 9.) || triple) && vE.y > 13. && vF.y < 4.75) { // the entrance, in the middle of every long front
@@ -287,7 +334,8 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
   // --- shopfronts on ordinary streets
   bool pl = st == 2.; // Lujiazui podiums: tall glazed lobbies and shops
   if (st < 2.5 && vF.y < (pl ? 5.4 : 4.3)) {
-    float bay = pl ? 8. : 6., sx = vF.x / bay, si = floor(sx), k = h21(vec2(si, seed * 11.)); vec2 m = vec2(fract(sx) * bay, vF.y), fw = fwidth(vF) * .7;
+    float bay = pl ? 8. : 6., len = abs(vE.y), fits = floor(len / bay), sx = pl ? vF.x / bay : (vE.x - (len - fits * bay) * .5) / bay, si = floor(sx); bool whole = si > -.5 && si < fits - .5; // each wall centres its own row, so no shop folds round a corner
+    if (!pl) si += floor(len * 3.); float k = h21(vec2(si, seed * 11.)); vec2 m = vec2(fract(sx) * bay, vF.y), fw = fwidth(vF) * .7;
     if (pl && H > 5.6) {
       k = .5 + .5 * k; bool lobby = k < .62; wall = mix(vec3(.16, .15, .14), vec3(.07, .075, .085), step(.5, fract(seed * 47.))) * (.7 + .3 * plaster); wall *= 1. - .5 * max(bar(m.y, 4.15, .02, fw.y), bar(m.x, 0., .03, fw.x)); glassy = 0.; glow = vec3(0.);
       float open = box(m, vec2(.18, .12), vec2(7.82, lobby ? 4.9 : 4.05), fw); vec2 m2 = m + vt.xy / vt.z * .12;
@@ -308,7 +356,8 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
         vec3 sign = textureGrad(tSign, vec2((mod(n, 2.) + clamp(su.x, .004, .996)) * .5, 1. - (floor(n / 2.) + 1. - clamp(su.y, .02, .98)) * .041667), dFdx(vF) * sc, dFdy(vF) * sc).rgb;
         glow += fas * smoothstep(.25, .6, max(sign.r, max(sign.g, sign.b))) * sign * 1.6; }
       glow += vec3(1., .8, .55) * .5 * bar(m.y, 5.2, .05, fw.y); // cove light under the canopy
-    } else if (!pl && k > .3 && H > 7.) {
+    } else if (!pl && k > .3 && H > 7. && whole) {
+      if (fract(vI.x) > .2 && fract(vI.x) < .4) k = .5 + .5 * k; // Nanjing Road keeps late hours
       wall = vec3(.09, .085, .08) * (.7 + .3 * plaster); glassy = 0.; glow = vec3(0.);
       float open = box(m, vec2(.25, .35), vec2(5.75, 2.95), fw); vec2 m2 = m + vt.xy / vt.z * .15;
       vec3 tone = mix(vec3(1., .78, .52), vec3(.85, .95, 1.), step(.65, h21(vec2(si, 3.))));
@@ -368,5 +417,6 @@ if (st == 8.) { // media wall: four slides with a wipe, visible LED rows close u
     glow += (fract(seed * 71.) > .5 ? vec3(.7, .85, 1.) : vec3(1., .75, .42)) * (1. - smoothstep(ew * .6, ew, ed)) * min(1., .9 / ew);
   }
   diffuseColor.rgb = wall;
+  if (front) { flood *= mix(1., .5, smoothstep(4.4, 5.6, vF.y)); flood *= mix(1., .55 + .75 * exp(-max(vF.y - 5.3, 0.) / 3.), smoothstep(5., 5.5, vF.y)); } // Nanjing Road leaves the light to its signs and windows
   glow += wall * flood * 1.65;
 }`;

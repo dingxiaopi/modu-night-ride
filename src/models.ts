@@ -134,7 +134,7 @@ function enrol(name: string, g: GLTF) {
 const FIRST: Record<string, number> = { rider: 363, m07: 288, f02: 347 }; // kB
 /** The moves, the rider and a few passers-by: enough to start. `restOfCast` brings the others. */
 export async function loadPeople() {
-  const [anims] = await Promise.all([fetchModel('anims', 415000), loadVehicle('bund', 823960, 'city'), loadVehicle('bus', 525000), loadVehicle('lilong', 219244, 'city'), loadVehicle('washing', 185700, 'city'), loadVehicle('dingding', 148600), loadVehicle('trolley', 297520), loadVehicle('liner', 276696), loadVehicle('scooter', 327000), loadVehicle('bike', 104000), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
+  const [anims] = await Promise.all([fetchModel('anims', 415000), loadVehicle('bund', 823960, 'city'), loadVehicle('bus', 525000), loadVehicle('lilong', 231664, 'city'), loadVehicle('washing', 185700, 'city'), loadVehicle('dingding', 148600), loadVehicle('trolley', 297520), loadVehicle('liner', 276696), loadVehicle('scooter', 327000), loadVehicle('bike', 104000), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
   for (const c of anims.animations) {
     clips.set(c.name, c);
     if (/walk|stroll|run/.test(c.name)) speeds.set(c.name, prepare(c));
@@ -219,14 +219,18 @@ const painted = (g: THREE.BufferGeometry, c: number) => {
   return n.setAttribute('color', new THREE.BufferAttribute(a, 3));
 };
 let bagKit: [THREE.BufferGeometry[], THREE.Material] | null = null;
-function makeBag() {
+export function bagShapes() {
   // paper shopping bags; the origin is the top of the handles
   bagKit ??= [([[0xb08a5c, 0x7d5f3c], [0xe9e4da, 0x8f1d24], [0x1f3f3a, 0xc9b48a], [0xd98a86, 0xf3ece4]] as const).map(([paper, trim]) => mergeGeometries([
     painted(new THREE.BoxGeometry(0.1, 0.3, 0.25).translate(0, -0.3, 0), paper), painted(new THREE.BoxGeometry(0.102, 0.05, 0.252).translate(0, -0.37, 0), trim),
     painted(new THREE.BoxGeometry(0.088, 0.004, 0.238).translate(0, -0.149, 0), 0x2a2520),
     ...[-1, 1].map((s) => painted(new THREE.TorusGeometry(0.055, 0.0035, 4, 10, Math.PI).rotateY(Math.PI / 2).scale(1, 2.5, 1).rotateZ(s * -0.32).translate(s * 0.045, -0.15, 0), trim)),
   ])), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 })];
-  return new THREE.Mesh(bagKit[0][Math.floor(Math.random() * bagKit[0].length)], bagKit[1]);
+  return bagKit;
+}
+function makeBag() {
+  const [shapes, paper] = bagShapes();
+  return new THREE.Mesh(shapes[Math.floor(Math.random() * shapes.length)], paper);
 }
 
 /** Those who hold the phone sideways, in both hands. */

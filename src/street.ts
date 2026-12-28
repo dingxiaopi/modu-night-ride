@@ -3,6 +3,7 @@ import { vehiclePart } from './vehicles';
 import { buildStalls, type Stall } from './stalls';
 import { WAIBAIDU } from './waibaidu';
 import * as THREE from 'three';
+import { seeThrough } from './veil';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { glowMaterial, GROUND_LAYER, time } from './city';
@@ -23,6 +24,7 @@ export const walkLeft = (c: Crossing) => { const u = (time.value / CYCLE + c.pha
 
 export interface Street {
   /** Indexed road segments including a four-metre margin beyond the kerb. */
+  /** Low things on the pavement, with a radius to walk round. */ clutter: [number, number, number][];
   roadsAt(x: number, z: number): readonly { a: P2; b: P2; r: number }[];
   crossingsAt(x: number, z: number): readonly Crossing[];
   lamps: P2[]; busStops: P2[]; stalls: Stall[]; lots: { x: number; z: number }[]; trunks: P2[]; signals: Signal[]; crossings: Crossing[];
@@ -84,7 +86,9 @@ const pitMaterial = () => new THREE.ShaderMaterial({ depthTest: false, depthWrit
       c = mix(c, vec3(.012, .01, .007), smoothstep(.3 + f, .3 - f, r)); c = mix(c, vec3(.1, .098, .092), step(.455, m));
       gl_FragColor = vec4(c * (vec3(.46, .52, .7) + lampAt(vec3(w.x, 0., w.z), vec3(0., 1., 0.), .1) * 3.5), 1.); }` });
 const LIMBS = [[1.9, 6.5, 0.5], [-1.5, 6.8, 1.4], [-0.6, 6.4, -1.9], [1.0, 7.4, -1.1], [0.3, 8.0, 0.8], [-1.9, 7.2, -0.5]].map(([x, y, z]) => V(x, y, z));
-function crown(cards: number, size: number) {
+/** Three habits of growth: rounded, tall and narrow, low and spreading to one side. */
+const HABITS = [LIMBS, LIMBS.map((l) => V(l.x * 0.72, 3.2 + (l.y - 3.2) * 1.24, l.z * 0.72)), LIMBS.map((l, i) => V(l.x * 1.22 + 0.45, l.y - 0.55 - 0.3 * (i % 2), l.z * 1.2))];
+function crown(cards: number, size: number, LIMBS: THREE.Vector3[]) {
   const out: THREE.BufferGeometry[] = [];
   for (let i = 0; i < cards; i++) { // foliage gathers round the end of each limb
     const c = LIMBS[i % LIMBS.length], a = rnd(i + 1) * 6.283, y = rnd(i + 100) * 2 - 1, d = 0.45 + 0.55 * Math.sqrt(rnd(i + 300)), h = Math.sqrt(1 - y * y), R = 1.55 + 0.35 * rnd(i % LIMBS.length);
@@ -110,7 +114,7 @@ const limb = (pts: THREE.Vector3[], r: number[], seg: number, n: number) => {
   }
   return g;
 };
-const trunk = (fine = true) => mergeGeometries([
+const trunk = (fine: boolean, LIMBS: THREE.Vector3[]) => mergeGeometries([
   limb([V(0, -0.1, 0), V(0.01, 0.35, 0), V(0.05, 1.8, 0.03), V(0.02, 3.1, 0.01), V(0, 3.75, 0)], [0.34, 0.245, 0.195, 0.18, 0.13], fine ? 14 : 6, fine ? 14 : 5),
   ...LIMBS.flatMap((l, i) => {
     const m = V(l.x * 0.45, 4.9, l.z * 0.45), e = V(l.x * 0.78 - l.z * 0.12, l.y - 0.75, l.z * 0.78 + l.x * 0.12), s = i % 2 ? 1 : -1;
@@ -448,8 +452,9 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
         if (wood > .5) { float g = pn(q * vec3(2.5, 60., 70.)) * .6 + pn(q * vec3(6., 140., 160.)) * .4; diffuseColor.rgb *= mix(1., .55 + .85 * g, smoothstep(.03, .006, px)); }
         if (rock > .5) { float g = pn(vO * 190.) * .55 + pn(vO * 70.) * .45; diffuseColor.rgb *= mix(1., .5 + g, smoothstep(.012, .002, px)) * (.85 + .3 * pn(vO * 5.)); } }`);
   };
+  seeThrough(metal);
   place(lampItems, lampPost(), metal, { d1: 420, dry: true });
-  place(lampItems, mergeGeometries([-1, 1].map((k) => new THREE.SphereGeometry(0.2, 12, 8).scale(1, 0.8, 1).translate(k * 0.62, 6.22, 0))), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.2) }));
+  place(lampItems, mergeGeometries([-1, 1].map((k) => new THREE.SphereGeometry(0.2, 12, 8).scale(1, 0.8, 1).translate(k * 0.62, 6.22, 0))), seeThrough(new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.2) })));
   const leaf = leafTexture();
   const leaves = new THREE.MeshStandardMaterial({ map: leaf, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true, color: 0xc4cc9c, emissive: 0x4a3a14, emissiveMap: leaf, emissiveIntensity: 0.3 });
   leaves.onBeforeCompile = (sh) => { // leaves glow a little where street light shines through, and stir in the wind
@@ -480,14 +485,18 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
         vec3 k = mix(vec3(.2, .19, .15), vec3(.44, .42, .32), smoothstep(.5, .56, a)); k = mix(k, vec3(.27, .29, .2), smoothstep(.58, .63, b));
         diffuseColor.rgb = k * (.6 + 2.6 * g); }`);
   };
+  seeThrough(leaves, 'part'); seeThrough(bark, 'tall');
   // Leave clearance along the playable viaduct, including the outer branches.
   const overhead = map.elevated.filter(w => w.k.startsWith('trunk'));
   for (let i=trees.length-1;i>=0;i--) {
     const { x,z }=trees[i];
     if (x < -1100 && z > 390 && overhead.some(w=>w.p.some((b,k)=>k>0 && segDist(x,z,w.p[k-1],b)<w.w/2+4))) trees[i].k = Math.min(.62, trees[i].k ?? 1);
   }
-  place(trees, trunk(), bark, { far: trunk(false), d0: 45, d1: 420, dry: true });
-  place(trees, crown(460, 0.82), leaves, { far: crown(130, 1.35), d0: 45, d1: 1050 });
+  HABITS.forEach((limbs, h) => {
+    const own = trees.filter((q) => Math.floor(rnd(q.x * 0.7 + q.z * 1.3) * 3) === h);
+    place(own, trunk(true, limbs), bark, { far: trunk(false, limbs), d0: 45, d1: 420, dry: true });
+    place(own, crown(460, 0.82, limbs), leaves, { far: crown(130, 1.35, limbs), d0: 45, d1: 1050 });
+  });
   place(trees, new THREE.CircleGeometry(0.75, 4, Math.PI / 4).rotateX(-Math.PI / 2), pitMaterial(), { ground: -12.5, d1: 160 });
   place(planters, planter(), parts, { d1: 200, dry: true });
   place(planters, cover(), leaves, { d1: 90, dry: true });
@@ -595,6 +604,7 @@ export function buildStreet(map: CityMap, scene: THREE.Scene, walls: Walls, poin
   const zebras = grid<Crossing>();
   for (const c of crossings) zebras.add(c.x - 24, c.z - 24, c.x + 24, c.z + 24, c);
   return {
+    clutter: [...benches.map((q) => [q.x, q.z, 1.1]), ...hedges.map((q) => [q.x, q.z, 1.5]), ...planters.map((q) => [q.x, q.z, 1.6])] as [number, number, number][],
     stalls, roadsAt: segs.at, crossingsAt: zebras.at,
     busStops: shelters.map((q): P2 => [q.x, q.z]),
     lamps, lots, trunks: trees.map((t): P2 => [t.x, t.z]), signals, crossings, views, zebra: geo(zp, zu), stops: geo(sp, sp.filter((_, i) => i % 3 < 2)),

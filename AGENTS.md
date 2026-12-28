@@ -16,7 +16,7 @@ npm run map                         # 重新生成 public/map.json
 ```
 线上地址是 `https://modu.aibibi.app`，用 `npm run deploy` 发布，配置在 `wrangler.jsonc`。`aibibi.app` 主域名是另一个网站，不要改动。发布前先征得所有者同意。
 
-车辆和外滩石构件用 Blender 建模：改 `scripts/vehicles/build-*.py` 或 `scripts/bund/build-bund.py`，再运行 `scripts/pack-vehicles.sh [bus|trolley|dingding|scooter|bike|bund|lilong|washing|liner]`，成品在 `public/vehicles`、`public/city`。
+车辆和外滩石构件用 Blender 建模：改 `scripts/vehicles/build-*.py` 或 `scripts/bund/build-bund.py`，再运行 `scripts/pack-vehicles.sh [bus|trolley|dingding|scooter|bike|bund|lilong|washing|liner|barge]`，成品在 `public/vehicles`、`public/city`。
 
 重新转换人物需要 Blender：`Blender -b -P scripts/build-people.py -- <Rocketbox 素材目录> data/people`，再运行 `scripts/pack-people.sh` 压缩到 `public/people`。
 
@@ -44,6 +44,7 @@ npm run map                         # 重新生成 public/map.json
 | `src/trolley.ts` | 无轨电车的环线、架空线、线杆、车顶辫子 |
 | `src/lilong.ts` | 石库门弄堂"和安里"：把地图里真实的里弄房换成 Blender 模型（`scripts/bund/build-lilong.py`），晾晒衣物和空调外机在 `build-washing.py`（衣服用布料模拟），含晾衣竿、电线、路灯、象棋摊 |
 | `src/nanjing.ts` | 南京东路：霓虹招牌、灯串、题字石、铛铛车（店名均为虚构，在 `UPRIGHT`、`WIDE`） |
+| `src/bund.ts` | 外滩江边步道的人群（散步、靠栏杆看江）；`bundEdge()` 取江岸线，`city.ts` 的步道铺地也用它 |
 | `src/liner.ts` | 国际邮轮的舱房灯光和船名（模型见 `scripts/ships/build-liner.py`） |
 | `src/phone.ts` | 路人手里的手机和三种屏幕画面 |
 | `src/models.ts` | 车辆参数 `SPECS`、骑手配色 `LIVERIES`、人物加载和动作 |
@@ -60,6 +61,9 @@ npm run map                         # 重新生成 public/map.json
 | `src/guide.ts` | 路段定位、剩余距离和转向提示 |
 | `src/visits.ts` | 探索地点、高架曲线和室内场景 |
 | `src/shopfronts.ts` | 南京东路沿街小店和招牌 |
+| `src/promenade.ts` | 南京东路的灯柱、灯箱、长椅，以及人群的活动范围 |
+| `src/throng.ts` | 南京东路人群：走路动作预先存进贴图，由显卡播放 |
+| `src/veil.ts` | 挡在镜头和骑手之间的灯杆、树干淡出，新增立杆用 `seeThrough()` |
 | `src/nav.ts` | 地图类型、路网 `Graph`、2D 碰撞 `Walls` |
 | `scripts/film/` | 宣传片：分镜、运镜、合成，用法见其中的 `README.md` |
 | `scripts/build-map.mjs` | OSM 转游戏地图：去重、补楼高、分类 |
@@ -110,6 +114,8 @@ npm run map                         # 重新生成 public/map.json
 - 写在一行里的着色器代码不能用 `//` 注释，后半行会被吞掉；用 `/* */`。
 
 - 全城空调外机由 `stonework.ts` 的 `aircons()` 分组摆放，矩阵已冻结，摆好后不能再移动。
+- `game.step()` 只推进车辆和行人，不更新南京路人群；测人群要用 `game.tick()`。
+- “春江茶室”“永宁百货”的摊位与 `src/visits.ts` 的打卡坐标对应，挪动摊位要同步改，并跑 `checks.entrances()`。
 
 ## 调试
 - `/?play`：跳过开始页。

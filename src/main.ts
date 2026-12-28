@@ -15,11 +15,14 @@ import { along, buildTunnel, inTunnel, TUNNEL } from './tunnel';
 import { dish } from './stalls';
 import { inLilong, LILONG, lilongLanes } from './lilong';
 import { NANJING, tramLine, tramNear } from './nanjing';
+import { promenadeCrowd } from './promenade';
+import { buildBund } from './bund';
+import { veil } from './veil';
 import { buildRain, rain } from './rain';
 import { buildCircuit, circuit, trackPoles } from './trolley';
 import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
-import { avatars, LIVERIES, restOfCast, loadPeople, makeCar, makePerson, SPECS, type Act, type CarKind } from './models';
+import { fullCast, avatars, LIVERIES, restOfCast, loadPeople, makeCar, makePerson, SPECS, type Act, type CarKind } from './models';
 import { directions, distance, type Journey } from './guide';
 import { crossing } from './river';
 import { places, elevated, interior, approaches } from './visits';
@@ -1769,6 +1772,15 @@ function carLamps() {
   }
   return list;
 }
+const crowds = [promenadeCrowd(), buildBund(map, walls, street, sunk)].filter((c) => c !== null);
+/** Everyone and everything the crowds make way for. */
+function movers() {
+  const list = [{ x: player.x, z: player.z, r: 0.3, v: 1.4 }];
+  if (player.car) list.length = 0;
+  for (const c of cars) if (c.driver !== 'none' || Math.abs(c.v) > 0.3 || c === player.car) list.push({ x: c.x, z: c.z, r: c.kind === 'ebike' ? 0.5 : c.kind === 'ding' ? 2.2 : 1.6, v: c.v });
+  for (const p of peds) list.push({ x: p.x, z: p.z, r: 0.15, v: 0 });
+  return list;
+}
 /** Advance and draw one frame, from a fixed `view` (x, y, z, target) if given. */
 function tick(dt: number, view = shot) {
   if (visit >= 4) { shift.seconds += dt; visitView(dt); composer.render(); return; }
@@ -1800,6 +1812,7 @@ function tick(dt: number, view = shot) {
   updateHud(dt);
   updateShow(dt);
   updateWeather(dt);
+  { const list = movers(); for (const c of crowds) c.update(dt, camera.position, list); }
   let shore = 999;
   for (const v of street.views) shore = Math.min(shore, camDist(v));
   mirror.tune(shore, quality.value, !!photo || !!view || !playing || visit >= 0);
@@ -1812,6 +1825,8 @@ function tick(dt: number, view = shot) {
       bells: 1 / (1 + (Math.hypot(me().x - CUSTOM_HOUSE[0], me().z - CUSTOM_HOUSE[1]) / 190) ** 2),
     }, dt);
   }
+  { const c = player.car, free = playing && !view && !photo && visit < 0 && !tube; veil.on.value += ((free ? 1 : 0) - veil.on.value) * Math.min(1, dt * 6); veil.eye.value.copy(camera.position); veil.to.value.set(me().x, c ? 1.2 : 1.0, me().z); }
+  for (const c of crowds) for (const p of c.near) shadows.add(p.x, p.z, 1.72, 0.32, true, 1);
   if (!player.car) shadows.add(player.x, player.z, 1.75, 0.34, true);
   else if (player.car.kind === 'ebike') shadows.add(player.x, player.z, 1.5, 0.5, true);
   for (const p of [...peds, ...officers.filter((o) => o.out)]) if (Math.abs(p.x - camera.position.x) + Math.abs(p.z - camera.position.z) < 90) shadows.add(p.x, p.z, 1.72, 0.32, true);
@@ -1894,6 +1909,7 @@ function updateCast() {
   h.m = m;
 }
 if (!avatars.has('officer')) restOfCast((n) => avatars.get(n)!.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; for (const t of [m?.map, m?.normalMap]) if (t && !uploads.includes(t)) uploads.push(t); }));
+fullCast.then(async () => { for (const c of crowds) await c.load(scene); });
 if (params.has('play') || shot) { playing = !shot; $('intro').remove(); if (playing) begin(); }
 if (shot) beacon.visible = false;
 if (shot) document.body.classList.add('shot');

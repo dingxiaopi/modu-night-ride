@@ -7,7 +7,7 @@ export const places = [
   { x: -155, z: 344, name: '浦东轮渡', radius: 26 },
   { x: -1152.8, z: 436.3, name: '延安高架', radius: 21 },
   { x: -1410.5, z: 560.6, name: '高架返程', radius: 17 },
-  { x: -1155, z: -305, name: '春江茶室', radius: 9 },
+  { x: -1161.9, z: -303.4, name: '春江茶室', radius: 9 },
   { x: -1145, z: -322, name: '永宁百货', radius: 9 },
   { x: -1402.3, z: -634.5, name: '和安里9号', radius: 5 },
 ];

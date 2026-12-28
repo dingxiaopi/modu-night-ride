@@ -4,10 +4,12 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { shoppingStreet } from './shopfronts';
+import { furnish } from './promenade';
 import { time } from './city';
 import { crowd, type Seat } from './figures';
 import { GROUND_LAYER } from './layers';
 import type { CityMap, P2, Walls } from './nav';
+import type { Street } from './street';
 import { vehiclePart } from './vehicles';
 
 export const NANJING = '南京东路';
@@ -58,22 +60,33 @@ function neonSheet() {
 }
 const steady = (g: THREE.BufferGeometry, name: string, v: number[]) => { const n = g.attributes.position.count, a = new Float32Array(n * v.length); for (let i = 0; i < n; i++) a.set(v, i * v.length); return g.setAttribute(name, new THREE.BufferAttribute(a, v.length)); };
 
-export function buildNanjing(map: CityMap, scene: THREE.Scene, walls: Walls, trunks: P2[]) {
+/** Tells which walls look on to the street, before anything is built. */
+export function shopFronts(map: CityMap) {
   centre(map);
+  return (a: P2, b: P2) => {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]), x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2; if (l < 7) return false;
+    return mid.some((q) => Math.abs((x - q.x) * q.ux + (z - q.z) * q.uz) < 1 && Math.abs((z - q.z) * q.ux - (x - q.x) * q.uz) < 15 && Math.abs(((b[0] - a[0]) * q.ux + (b[1] - a[1]) * q.uz) / l) > 0.85);
+  };
+}
+export const spine = () => mid;
+
+export function buildNanjing(map: CityMap, scene: THREE.Scene, walls: Walls, street: Street) {
+  const { trunks } = street;
   if (mid.length < 60) return;
   const rnd = (k: number) => { const v = Math.sin(k * 127.1 + 31.7) * 43758.5453; return v - Math.floor(v); };
   const near = map.buildings.filter((b) => b.m < 3 && b.p.some((p) => p[0] < -1090 && p[0] > -1470 && p[1] > -400 && p[1] < -160));
   /** The wall met by looking sideways from the middle of the street. */
   const wallAt = (i: number, side: number) => {
-    const q = mid[i], o: P2 = [-q.uz * side, q.ux * side]; let best = 24, hit: { d: number; n: P2; h: number; s: string } | null = null;
+    const q = mid[i], o: P2 = [-q.uz * side, q.ux * side]; let best = 24, hit: { d: number; n: P2; h: number; s: string; door: number } | null = null;
     for (const b of near) b.p.forEach((a, k) => {
       const c = b.p[(k + 1) % b.p.length], ex = c[0] - a[0], ez = c[1] - a[1], den = o[0] * ez - o[1] * ex; if (Math.abs(den) < 1e-6) return;
       const t = ((a[0] - q.x) * ez - (a[1] - q.z) * ex) / den, v = ((a[0] - q.x) * o[1] - (a[1] - q.z) * o[0]) / den;
-      if (t > 3 && t < best && v >= 0 && v <= 1) { const l = Math.hypot(ex, ez); let n: P2 = [ez / l, -ex / l]; if (n[0] * o[0] + n[1] * o[1] > 0) n = [-n[0], -n[1]]; best = t; hit = { d: t, n, h: b.h, s: b.s }; }
+      if (t > 3 && t < best && v >= 0 && v <= 1) { const l = Math.hypot(ex, ez); let n: P2 = [ez / l, -ex / l]; if (n[0] * o[0] + n[1] * o[1] > 0) n = [-n[0], -n[1]]; best = t; hit = { d: t, n, h: b.h, s: b.s, door: b.h > 9 && l > 13 ? Math.abs(v - 0.5) * l : 99 }; }
     });
-    const f = hit as { d: number; n: P2; h: number; s: string } | null; return f && { ...f, x: q.x + o[0] * f.d, z: q.z + o[1] * f.d };
+    const f = hit as { d: number; n: P2; h: number; s: string; door: number } | null; return f && { ...f, x: q.x + o[0] * f.d, z: q.z + o[1] * f.d };
   };
   shoppingStreet(scene, walls, mid.length, wallAt);
+  furnish(scene, walls, mid, wallAt, street);
   const faces: THREE.BufferGeometry[] = [], iron: THREE.BufferGeometry[] = [], bulbs: THREE.BufferGeometry[] = [], spill: THREE.BufferGeometry[] = [], pools: THREE.BufferGeometry[] = [];
   const face = (w: number, h: number, u: number[], seed: number) => { const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv, at = new Float32Array(8); for (let i = 0; i < 4; i++) { at[i * 2] = uv.getX(i); at[i * 2 + 1] = uv.getY(i); uv.setXY(i, (u[0] + uv.getX(i) * u[2]) / 2048, 1 - (u[1] + (1 - uv.getY(i)) * u[3]) / 2048); } g.setAttribute('at', new THREE.BufferAttribute(at, 2)); return steady(g, 'seed', [seed]); };
   const frameAt = (x: number, y: number, z: number, n: P2) => new THREE.Matrix4().makeRotationY(Math.atan2(n[0], n[1])).setPosition(x, y, z);
@@ -90,14 +103,14 @@ export function buildNanjing(map: CityMap, scene: THREE.Scene, walls: Walls, tru
       faces.push(face(w, h, [(k % 2) * 1024, 1024 + Math.floor(k / 2) * 256, 1024, 256], n + 0.5).translate(0, 0, 0.13).applyMatrix4(m)); iron.push(new RoundedBoxGeometry(w + 0.5, h + 0.5, 0.22, 2, 0.05).applyMatrix4(m));
       for (const x of [-w * 0.4, 0, w * 0.4]) iron.push(new RoundedBoxGeometry(0.1, 0.1, 1.2, 1, 0.01).translate(x, 0, -0.6).applyMatrix4(m));
       bulbRow([[-w / 2 - 0.12, -h / 2 - 0.12], [w / 2 + 0.12, -h / 2 - 0.12], [w / 2 + 0.12, h / 2 + 0.12], [-w / 2 - 0.12, h / 2 + 0.12]], 0.16, WIDE[k][3], m);
-      glowAt(f.x, y, f.z, f.n, w * 1.9, h * 4, WIDE[k][2], 0.34); poolAt(f.x + f.n[0] * 5, f.z + f.n[1] * 5, 10, WIDE[k][2], 0.15); i += 7; continue;
+      glowAt(f.x, y, f.z, f.n, w * 1.9, h * 4, WIDE[k][2], 0.34); poolAt(f.x + f.n[0] * 5, f.z + f.n[1] * 5, 7, WIDE[k][2], 0.05); i += 7; continue;
     }
     const k = (n * 5 + (side > 0 ? 0 : 3)) % UPRIGHT.length, h = Math.min(f.h - 7.5, 6.2 + rnd(n * 7.7) * 3.4), w = (h * CW) / CH, y = 5.6 + h / 2 + rnd(n * 1.9) * Math.min(3, f.h - 13), out = w / 2 + 0.75;
     const along: P2 = [f.n[1], -f.n[0]], X = f.x + f.n[0] * out, Z = f.z + f.n[1] * out; // hangs square to the wall, a face each way
     for (const s of [1, -1]) faces.push(face(w, h, [k * CW, 0, CW, CH], n).translate(0, 0, 0.16).applyMatrix4(frameAt(X, y, Z, [along[0] * s, along[1] * s])));
     const m = frameAt(X, y, Z, along); iron.push(new RoundedBoxGeometry(w + 0.16, h + 0.16, 0.29, 2, 0.06).applyMatrix4(m));
     for (const e of [-0.38, 0.38]) iron.push(new RoundedBoxGeometry(0.75, 0.07, 0.07, 1, 0.01).translate(0, 0, 0).applyMatrix4(frameAt(f.x + f.n[0] * 0.36, y + h * e, f.z + f.n[1] * 0.36, along)));
-    glowAt(f.x, y, f.z, f.n, 6.5, h * 1.7, UPRIGHT[k][1], 0.4); poolAt(X + f.n[0] * 0.8, Z + f.n[1] * 0.8, 7, UPRIGHT[k][1], 0.2);
+    glowAt(f.x, y, f.z, f.n, 6.5, h * 1.7, UPRIGHT[k][1], 0.32); poolAt(X + f.n[0] * 0.8, Z + f.n[1] * 0.8, 5, UPRIGHT[k][1], 0.065);
   }
   const add = (g: THREE.BufferGeometry[], m: THREE.Material, name: string) => { if (!g.length) return null; const o = new THREE.Mesh(mergeGeometries(g), m); o.name = name; scene.add(o); return o; };
   const neon = new THREE.MeshBasicMaterial({ map: neonSheet() });

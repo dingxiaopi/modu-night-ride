@@ -42,7 +42,7 @@ export function freeze(name: string, pose: Pose, fine: boolean, seat?: Seat) {
 }
 
 /** One picture holding the clothes, faces and hair of a few avatars. `dye` recolours their garments: a tint, and white gloves over the hands. */
-function sheet(names: string[], dye?: [number, number, number]) {
+export function sheet(names: string[], dye?: [number, number, number]) {
   const c = document.createElement('canvas'), g = c.getContext('2d')!;
   c.width = CELL * names.length; c.height = CELL * 3;
   names.forEach((n, i) => avatars.get(n)!.traverse((o) => {

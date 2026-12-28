@@ -4,7 +4,7 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'vehicles'))
 from kit import *
 OUT = sys.argv[sys.argv.index('--') + 1]
-GREY, RED, STONE, PALE, WOOD, PAINT, BLACK, TILE, IRON, BRASS, ZINC, GREEN = srgb(0x77706a), srgb(0x84402e), srgb(0x827868), srgb(0x988c78), srgb(0x4a2c1c), srgb(0x561c14), srgb(0x120f0e), srgb(0x34363a), srgb(0x1c1d1f), srgb(0xc8963c), srgb(0x8a9094), srgb(0x2f5a44)
+GREY, RED, STONE, PALE, WOOD, PAINT, BLACK, TILE, IRON, BRASS, ZINC, GREEN = srgb(0x77706a), srgb(0x84402e), srgb(0x827868), srgb(0x988c78), srgb(0x4a2c1c), srgb(0x561c14), srgb(0x120f0e), srgb(0x34363a), srgb(0x1c1d1f), srgb(0x8a6a34), srgb(0x8a9094), srgb(0x2f5a44)
 GLASS = (1, 1, 1); W = 2.1; made = {}
 def P(name):
     if name not in made: made[name] = Part(name)
@@ -163,7 +163,13 @@ o.lathe([(0.17, 0), (0.2, 0.26), (0.21, 0.27)], (0.62, 0, 0.1), srgb(0xa03028), 
 o = P('lamp_solid'); o.tube([(0, 3.95, 0), (0, 4.25, 0.25), (0, 4.3, 0.6), (0, 4.12, 0.72)], 0.018, IRON, 6, 14); o.lathe([(0.2, 3.98), (0.17, 4.04), (0.05, 4.1), (0.035, 4.16), (0.0, 4.16)], (0, 0, 0.74), GREEN, 'y', 20); o.box((0.12, 0.3, 0.03), (0, 4.0, 0.01), IRON, 0.005, 1)
 P('lampglow_solid').ball(0.075, (0, 3.96, 0.74), (1, 1, 1), seg=12)
 o = P('pots_solid')
-for k, (x, z, r) in enumerate(((0, 0, 0.17), (0.4, 0.05, 0.13), (0.72, -0.02, 0.15), (-0.36, 0.04, 0.12))): o.lathe([(r * 0.7, 0), (r, r * 1.5), (r * 1.08, r * 1.6), (r * 0.9, r * 1.6), (0, r * 1.45)], (x, 0, z), srgb(0x9a5434) if k % 2 == 0 else srgb(0x4a6a78), 'y', 14); [o.ball(r * 0.55, (x + r * 0.6 * math.cos(j * 2.1), r * 2.1 + j * r * 0.35, z + r * 0.6 * math.sin(j * 2.1)), GREEN, (1, 0.8, 1), 7) for j in range(5)]
+def leaf(x, y, z, r, j, k):
+    """A folded blade on an arching stem; no two pots grow alike."""
+    t = j * 2.39996 + k; up = ((j * 7) % 13) / 13; rise = r * (0.7 + 2.3 * up); out = r * (0.35 + 1.25 * (1 - up) + 0.2 * math.sin(j * 5.1)); l = r * (0.85 if k % 2 == 0 else 1.15); w = l * (0.26 if k % 2 == 0 else 0.13)
+    c, s_ = math.cos(t), math.sin(t); base = (x + c * out * 0.5, y + rise * 0.8, z + s_ * out * 0.5); at = lambda f, side, h: (base[0] + c * f * l - s_ * side * w, base[1] + h * l, base[2] + s_ * f * l + c * side * w)
+    v = [at(0, 0, 0), at(0.45, 1, 0.3), at(0.45, 0, 0.22), at(0.45, -1, 0.3), at(1, 0, 0.12 - 0.3 * (1 - up))]; g = [srgb(q) for q in (0x3c6a34, 0x2f5a30, 0x55803c, 0x274a2a)][(j + k) % 4]
+    o.add(v, [[0, 1, 2], [0, 2, 3], [1, 4, 2], [2, 4, 3]], g, False); o.tube([(x, y - 0.02, z), base], 0.005, srgb(0x3a4a26), 4, caps=False)
+for k, (x, z, r) in enumerate(((0, 0, 0.17), (0.4, 0.05, 0.13), (0.72, -0.02, 0.15), (-0.36, 0.04, 0.12))): o.lathe([(r * 0.7, 0), (r, r * 1.5), (r * 1.08, r * 1.6), (r * 0.9, r * 1.6), (0, r * 1.45)], (x, 0, z), srgb(0x9a5434) if k % 2 == 0 else srgb(0x4a6a78), 'y', 14); [leaf(x, r * 1.5, z, r, j, k) for j in range(26 + 6 * (k % 2))]
 reset(); out = []
 for n, p in made.items(): out.append(p.object(sharp=30, weld=1e-4, fix=True))
 export(OUT, out + [lighter(x, x.name + '_far', 0.12) for x in out if x.name in ('core_solid', 'gate_a_solid', 'gate_b_solid', 'back_a_solid', 'back_b_solid')])

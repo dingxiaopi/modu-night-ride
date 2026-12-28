@@ -56,6 +56,7 @@ export function aircons(to: THREE.Object3D, all: { m: THREE.Matrix4; c: THREE.Co
 
 type Piece = 'win_plain' | 'win_tri' | 'win_seg' | 'win_balcony' | 'win_arch' | 'modillion';
 export class Stonework {
+  constructor(private front: (a: P2, b: P2) => boolean = () => false) {}
   private cool: { m: THREE.Matrix4; c: THREE.Color }[] = [];
   private blocks = new Map<string, Map<Piece, { m: THREE.Matrix4; c: THREE.Color }[]>>();
   private put(kind: Piece, x: number, y: number, z: number, turn: number, c: THREE.Color, long = 1) {
@@ -79,6 +80,7 @@ export class Stonework {
     ring.forEach((a, i) => {
       const c = ring[(i + 1) % ring.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]), u0 = u; u += L;
       if (L < 9) return;
+      const shops = this.front(a, c);
       const t: P2 = [(c[0] - a[0]) / L, (c[1] - a[1]) / L], o: P2 = [t[1], -t[0]], turn = Math.atan2(o[0], o[1]);
       const at = (s: number, d: number): P2 => [a[0] + t[0] * s + o[0] * d, a[1] + t[1] * s + o[1] * d];
       for (let col = Math.floor(u0 / CELL_X); col * CELL_X < u0 + L; col++) {
@@ -86,6 +88,7 @@ export class Stonework {
         if (x0 + LO * CELL_X < 0.1 || x0 + HI * CELL_X > L - 0.1 || taken(...at(mid, 1.3))) continue;
         for (let row = 0; row * CELL_Y + 3.68 < H - 1.25; row++) {
           const y = row * CELL_Y, top = y + 0.8 * CELL_Y;
+          if (row === 0 && shops) continue; // plate glass, drawn by the facade shader
           if (row === 0 && H > 9 && L > 13 && x0 + CELL_X > L / 2 - 2.5 && x0 < L / 2 + 2.5) continue; // the entrance
           const arched = row === 0 || (round && top > H - 10 && top < H - 4 && y + 2.6 > H - 10), last = (row + 1) * CELL_Y + 3.68 >= H - 1.25, [px, pz] = at(mid, -inset);
           const kind: Piece = arched ? 'win_arch' : row === 1 && H > 14 && style < 3 ? (style === 0 ? 'win_tri' : style === 1 ? 'win_seg' : col % 2 ? 'win_tri' : 'win_seg') : row === 2 && !last && (col + Math.floor(seed * 9)) % 3 === 0 && style !== 1 ? 'win_balcony' : 'win_plain';

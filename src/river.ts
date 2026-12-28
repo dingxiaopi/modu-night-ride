@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GROUND_LAYER, time } from './city';
 import { buildLiner, LINER } from './liner';
+import { loadVehicle, vehiclePart } from './vehicles';
+import { fullCast } from './models';
 import type { P2 } from './nav';
 
 type Ring = P2[];
@@ -188,21 +190,29 @@ function ferry() {
   return h.build();
 }
 
+/** The sand barge is modelled in Blender (scripts/ships/build-barge.py). */
+let load: Promise<void> | null = null, hide: THREE.Material | null = null, grit: THREE.Material | null = null, shine: THREE.Material | null = null;
 function barge() {
-  const h = new Hull(), L = 68, W = 12.5, deck = plan(L, W, 0, 0.16, 0.42);
-  h.skin('solid', grow(deck, 0.93, 0.97), 0, deck, 1.3, 0x5a2018); h.skin('solid', deck, 1.3, grow(deck, 1.01, 1.005), 2.6, 0x23282c); h.lid(deck, 2.2, 0x3a3f42);
-  for (let k = 0; k < 3; k++) { // holds heaped with river sand
-    const z = 19 - k * 14.5, rim = (w: number, d: number): Ring => { const o: Ring = []; for (let i = 0; i < 28; i++) { const a = (i / 28) * 6.2832, c = Math.cos(a), s = Math.sin(a), m = Math.max(Math.abs(c), Math.abs(s)); o.push([(c / m) * w, z + (s / m) * d]); } return o; };
-    h.skin('solid', rim(4.9, 6.5), 2.2, rim(4.9, 6.5), 3.5, 0x4a2c22);
-    const lump = (r: Ring, y: number) => r.map((_, i) => y + Math.sin(i * 2.3 + k) * 0.16);
-    h.skin('solid', rim(4.7, 6.3), 3.35, rim(2.9, 4.4), lump(rim(1, 1), 4.6), 0x9a8058); h.skin('solid', rim(2.9, 4.4), lump(rim(1, 1), 4.6), rim(0.25, 1.4), 5.3, 0xa58a60);
+  const o = new THREE.Group(), part = (p: string, m: THREE.Material) => new THREE.Mesh(vehiclePart(`barge/${p}`), m);
+  if (!grit) { // rust weeps down the plates and the sand is damp in its hollows; both follow the hull, not the screen
+    const weather = (m: THREE.MeshStandardMaterial, code: string, own: string, key: string) => { m.customProgramCacheKey = () => key; m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; varying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position; vO = normal;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vP; varying vec3 vO; float bh(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float bn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(bh(i), bh(i + vec2(1, 0)), f.x), mix(bh(i + vec2(0, 1)), bh(i + vec2(1, 1)), f.x), f.y); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>\n{ float near = 1. - smoothstep(.04, .3, max(fwidth(vP.z), fwidth(vP.x))); ${code} }`).replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += ${own};`)
+        .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(.62, .6, .56));\n#include <opaque_fragment>'); }; return m; };
+    hide = weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide }), `vec3 c = diffuseColor.rgb; float plate = step(.5, abs(vO.x) + abs(vO.z)) * step(vP.y, 4.4), u = vP.z + vP.x * .7;
+      float weep = smoothstep(.5, .86, bn(vec2(u * 2.6, vP.y * .3)) * .6 + bn(vec2(u * .7, 3.)) * .45), scale = smoothstep(.45, .8, bn(vec2(u * .9, vP.y * 2.4)) * .7 + bn(vec2(u, vP.y) * 6.) * .3), low = smoothstep(1.5, .2, vP.y);
+      c = mix(c, vec3(.13, .042, .018), plate * clamp(weep * .5 + low * scale * .8, 0., .85)); c *= mix(1., .8 + .4 * bn(vec2(u * .5, vP.y * .8 + 9.)), plate); c *= 1. - .3 * plate * near * smoothstep(.03, .0, abs(fract(u / 3.) - .5) * 3. - .0) * step(vP.y, 4.); diffuseColor.rgb = c;`, 'vColor.rgb * vec3(1., .82, .6) * .16', 'barge hull');
+    grit = weather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), `float slope = bn(vP.xz * .55) * .6 + bn(vP.xz * 1.7) * .4, damp = clamp(smoothstep(4.9, 3.3, vP.y) * .7 + (slope - .5) * .8, 0., 1.);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.42, .4, .4), damp) * (.86 + .28 * bn(vP.xz * 5.)) * mix(1., .72 + .56 * bh(floor(vP.xz * 28.)), near * .6);`, 'diffuseColor.rgb * vec3(1., .86, .7) * .2', 'barge sand');
   }
-  const house = plan(9, 9.4, -28, 0.1, 0.9);
-  for (const y of [2.2, 4.8]) { h.skin('solid', house, y, house, y + 0.9, 0xd8dcda); h.skin('window', grow(house, 1, 1), y + 0.9, house, y + 1.9, 0xb0b8b0, 0.55); h.skin('solid', house, y + 1.9, house, y + 2.5, 0xd8dcda); h.slab(grow(house, 1.08, 1), y + 2.5, y + 2.62, 0x3a6a50); }
-  h.add('solid', new THREE.CylinderGeometry(0.5, 0.6, 2.4, 12).translate(2.4, 8.5, -30), 0x20282c);
-  for (const [x, y, z, c] of [[-4.9, 7.8, -25, 0xff2010], [4.9, 7.8, -25, 0x10ff60], [0, 10.6, -27, 0xffffff], [0, 5.6, 32, 0xffffff]]) { h.box(0.1, 3, 0.1, x, y - 1.5, z, 0xb0b0b0); h.box(0.26, 0.26, 0.26, x, y, z, c, 'led', 3); }
-  h.board(3, W * 0.5 + 0.12, 1.95, 22, 7, 0.8);
-  return h.build();
+  shine ??= new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  load ??= fullCast.then(() => loadVehicle('barge', 218152)); // not needed for the first view, so it comes after everything that is
+  load.then(() => o.add(new THREE.LOD().addLevel(part('hull', hide!), 0).addLevel(part('hull_far', hide!), 330, 0.05), part('sand', grit!), part('glow', shine!)));
+  const h = new Hull(); h.board(3, 6.33, 2.35, 22 + 6.4, 4.4, 0.5); o.add(h.build());
+  return o;
 }
 
 /** Foam: turbulent streak astern and two spreading arms. */

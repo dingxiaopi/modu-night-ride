@@ -7,7 +7,18 @@ import { LIGHT_PARS, LIGHT_UNIFORMS } from './light';
 /** 0 dry .. 1 pouring. */
 export const rain = { value: 0 };
 const DROPS = 9000, BOX = 34, TALL = 17;
-const CLOTH = [0x15181d, 0x1d3a66, 0x15181d, 0x7a1822, 0x2c5a46, 0xc8ccd2, 0x4a3a6a, 0xb8862c];
+export const CLOTH = [0x15181d, 0x1d3a66, 0x15181d, 0x7a1822, 0x2c5a46, 0xc8ccd2, 0x4a3a6a, 0xb8862c];
+
+/** A shallow eight-sided canopy with a scalloped edge, and its stick. */
+let kit: [THREE.BufferGeometry, THREE.Material] | null = null;
+export function brolly() {
+  if (kit) return kit;
+  const canopy = new THREE.ConeGeometry(0.56, 0.24, 8, 3, true), p = canopy.attributes.position;
+  for (let i = 0; i < p.count; i++) { const r = Math.hypot(p.getX(i), p.getZ(i)) / 0.56; p.setY(i, 0.24 * (1 - r * r)); }
+  canopy.computeVertexNormals();
+  const paint = (q: THREE.BufferGeometry, k: number) => { const n = q.index ? q.toNonIndexed() : q; n.deleteAttribute('uv'); n.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 3).fill(k), 3)); return n; };
+  return (kit = [mergeGeometries([paint(canopy, 1), paint(new THREE.CylinderGeometry(0.009, 0.009, 1.02, 6).translate(0, -0.27, 0), 0.25)]), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.55 })]);
+}
 
 export function buildRain(scene: THREE.Scene, time: { value: number }) {
   const g = new THREE.InstancedBufferGeometry(), seed = new Float32Array(DROPS * 4);
@@ -32,13 +43,8 @@ export function buildRain(scene: THREE.Scene, time: { value: number }) {
   drops.frustumCulled = false; drops.renderOrder = 5; drops.layers.set(1); // the ground's own layer keeps it out of the mirror
   scene.add(drops);
 
-  // ---- umbrellas: a shallow eight-sided canopy with a scalloped edge
-  const canopy = new THREE.ConeGeometry(0.56, 0.24, 8, 3, true), p = canopy.attributes.position;
-  for (let i = 0; i < p.count; i++) { const r = Math.hypot(p.getX(i), p.getZ(i)) / 0.56; p.setY(i, 0.24 * (1 - r * r)); }
-  canopy.computeVertexNormals();
-  const paint = (q: THREE.BufferGeometry, k: number) => { const n = q.index ? q.toNonIndexed() : q; n.deleteAttribute('uv'); n.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 3).fill(k), 3)); return n; };
-  const geo = mergeGeometries([paint(canopy, 1), paint(new THREE.CylinderGeometry(0.009, 0.009, 1.02, 6).translate(0, -0.27, 0), 0.25)]);
-  const MAX = 72, brollies = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.55 }), MAX), dummy = new THREE.Object3D();
+  // ---- umbrellas
+  const MAX = 72, brollies = new THREE.InstancedMesh(...brolly(), MAX), dummy = new THREE.Object3D();
   for (let i = 0; i < MAX; i++) brollies.setColorAt(i, new THREE.Color(CLOTH[i % CLOTH.length]));
   brollies.frustumCulled = false; brollies.count = 0; scene.add(brollies);
   return {

@@ -1,5 +1,7 @@
 import { buildLilong, claimLilong, lilongLanes } from './lilong';
-import { buildNanjing, NANJING } from './nanjing';
+import { bundEdge } from './bund';
+import { stalls } from './shopfronts';
+import { buildNanjing, NANJING, shopFronts } from './nanjing';
 import { buildKerbs } from './kerb';
 // Builds the static city: facades, landmarks, ground, river and street furniture.
 import { GROUND_LAYER } from './layers';
@@ -56,6 +58,8 @@ const area = (r: P2[]) => r.reduce((s, p, i) => {
 
 /** Accumulates facade triangles with the attributes the window shader needs. */
 class Facades {
+  /** Walls that carry shop windows at street level; told to the shader as a fraction added to the style. */
+  static front: (a: P2, b: P2) => boolean = () => false;
   pos: number[] = []; nor: number[] = []; fuv: number[] = []; info: number[] = []; edge: number[] = [];
 
   private vert(x: number, y: number, z: number, n: number[], u: number, v: number, s: number, seed: number, h: number, e = 0, len = 0) {
@@ -76,7 +80,8 @@ class Facades {
         const n = new THREE.Vector3(d[0] - a[0], hi.y - lo.y, d[1] - a[1])
           .cross(new THREE.Vector3(c[0] - a[0], hi.y - lo.y, c[1] - a[1])).normalize().toArray();
         const quad: [P2, number, number][] = [[a, ya, u], [d, yd, u], [c, yc, u + len], [a, ya, u], [c, yc, u + len], [b, yb, u + len]];
-        for (const [p, y, uu] of quad) this.vert(p[0], y, p[1], n, uu, y, s, seed, H, uu - u, trim ? -len : len); // a negative length marks a moulding
+        const own = Facades.front(a, b) ? s + 0.3 : s;
+        for (const [p, y, uu] of quad) this.vert(p[0], y, p[1], n, uu, y, own, seed, H, uu - u, trim ? -len : len); // a negative length marks a moulding
         u += len;
       }
     }
@@ -186,7 +191,7 @@ class Facades {
   static material() {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { time, show, tPlaster: { value: tex('grey_plaster_02_diff') }, tBrick: { value: tex('white_sandstone_blocks_02_diff') }, tFolk: { value: folkSheet() }, tSign: { value: signAtlas() }, tScreen: { value: screenAtlas() } });
+      Object.assign(sh.uniforms, { time, show, tPlaster: { value: tex('grey_plaster_02_diff') }, tBrick: { value: tex('white_sandstone_blocks_02_diff') }, tFolk: { value: folkSheet() }, tSign: { value: signAtlas() }, tScreen: { value: screenAtlas() }, stalls });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec2 fuv, edge; attribute vec3 info; varying vec2 vF, vE; varying vec3 vI; varying vec3 vWp; varying vec3 vWn;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvF = fuv; vE = edge; vI = info; vWp = position; vWn = normal;');
@@ -448,7 +453,8 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     const root = nested.get(b.id) ?? b.id;
     nested.set(b.id, root); nested.set(a.id, root);
   }
-  const relief = new Stonework(), old = map.buildings.filter((b) => b.m < 4 && b.p[0][0] < -300).map((b) => { const xs = b.p.map((p) => p[0]), zs = b.p.map((p) => p[1]); return { b, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; });
+  Facades.front = shopFronts(map);
+  const relief = new Stonework(Facades.front), old = map.buildings.filter((b) => b.m < 4 && b.p[0][0] < -300).map((b) => { const xs = b.p.map((p) => p[0]), zs = b.p.map((p) => p[1]); return { b, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; });
   for (const b of map.buildings) {
     if (b.s === 'lilong') continue; // modelled house by house in lilong.ts
     const f = block(b.p[0][0], b.p[0][1], 480);
@@ -579,9 +585,9 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
           n += vec2(swell, swell * .8) + (chop - .5) * near;
           // Each wave tilts towards a different height of the skyline, which draws lights out into long
           // columns. Weighting by brightness keeps them brilliant instead of averaging them to grey.
-          vec2 uv = vM.xy / vM.w; vec3 r = vec3(0.); float sum = 0., graze = pow(1. - clamp((cameraPosition.y - vW.y) / d, 0., 1.), 4.);
+          vec2 uv = vM.xy / vM.w; vec3 r = vec3(0.); float sum = 0., wide = 1.1 + 1.7 * near, graze = pow(1. - clamp((cameraPosition.y - vW.y) / d, 0., 1.), 4.);
           for (int i = 0; i < 8; i++) {
-            float o = (float(i) - 3.5) / 3.5; vec3 c = min(textureLod(tDiffuse, uv + n * vec2(.009, .03) * mix(.45, 1., graze) + vec2(n.x * o * .004, o * abs(o) * .085 * graze), 0.).rgb, vec3(2.2));
+            float o = (float(i) - 3.5) / 3.5; vec3 c = min(textureLod(tDiffuse, uv + n * vec2(.009, .03) * mix(.45, 1., graze) + vec2(n.x * o * .004, o * abs(o) * .085 * graze), wide).rgb, vec3(2.2));
             float k = exp(-o * o * 1.6) * (.22 + dot(c, vec3(.3, .5, .2))); r += c * k; sum += k;
           }
           r /= sum;
@@ -636,7 +642,14 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
     return o;
   };
   layer(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), -20,
-    `c = texture2D(tPave, vW.xz / 2.4).rgb * vec3(.5, .52, .56) * (.8 + .25 * noise(vW.xz * .25)); c = lit(c); c += wet(.5, texture2D(tPaveN, vW.xz / 2.4).xy - .5);
+    `c = texture2D(tPave, vW.xz / 2.4).rgb * vec3(.5, .52, .56) * (.8 + .25 * noise(vW.xz * .25));
+    if (vW.x < -905. && vW.x > -1072. && vW.z < 137. && vW.z > -521.) { // the Bund promenade: pale slabs laid along the river, dark bands across and along
+      vec2 bank[13] = vec2[13](${bundEdge(map).slice(0, 13).map((p) => `vec2(${p[0].toFixed(1)}, ${p[1].toFixed(1)})`).join(', ')}); float d = 1e4, run = 0., s = 0.;
+      for (int i = 1; i < 13; i++) { vec2 e = bank[i] - bank[i - 1], q = vW.xz - bank[i - 1]; float l = length(e), t = clamp(dot(q, e) / (l * l), 0., 1.), r = length(q - e * t); if (r < d) { d = r; s = run + t * l; } run += l; }
+      if (d < 52.) { vec2 w = vec2(fwidth(d), fwidth(vW.x) + fwidth(vW.z)) + 1e-3, cell = vec2(d / .9, s / 1.35 + .5 * mod(floor(d / .9), 2.)), f = abs(fract(cell) - .5); float show = smoothstep(.5, .06, w.y);
+        float joint = max(smoothstep(.5 - .012 - w.x, .5, f.x), smoothstep(.5 - .008 - w.y * .7, .5, f.y)) * show, band = max(1. - smoothstep(.45, .45 + w.y, abs(fract(s / 13.5 + .5) - .5) * 13.5), max(1. - smoothstep(.45, .45 + w.x, abs(d - 3.6)), 1. - smoothstep(.45, .45 + w.x, abs(d - 27.))));
+        vec3 slab = c * vec3(1.32, 1.22, 1.1) * mix(1., .86 + .28 * hash(floor(cell)), show); slab = mix(slab, c * vec3(.86, .78, .74), band); c = slab * (1. - .45 * joint); } }
+    c = lit(c); c += wet(.5, texture2D(tPaveN, vW.xz / 2.4).xy - .5);
     vec2 beyond = max(abs(vW.xz) - vec2(1440., 900.), 0.); float out1 = smoothstep(0., 60., max(beyond.x, beyond.y));
     if (out1 > 0.) { // streets of the city past the mapped area: lamplit carriageways, lamps and tail lights
       vec2 g = mat2(.966, .259, -.259, .966) * vW.xz, fw = max(fwidth(g), vec2(.01)); vec3 s = vec3(0.);
@@ -660,9 +673,9 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   layer(strip(map.walks, 0), -18, 'c = texture2D(tPave, vW.zx / 1.6).rgb * vec3(.72, .7, .7) * (.7 + .4 * noise(vW.xz * .5)); c = lit(c); c += wet(.45, texture2D(tPaveN, vW.zx / 1.6).xy - .5);');
   // Nanjing Road: pale granite from wall to wall, and the red-gold band down the middle
   { const own = map.walks.filter((w) => w.n === NANJING);
-    layer(strip(own.map((w) => ({ ...w, w: 17 })), 0), -17.95, `if (vU.x > 90.) { c = vec3(0.); } vec2 q = vW.xz / 1.4; c = texture2D(tPave, vW.xz / 1.9).rgb * mix(vec3(.62, .58, .54), vec3(.42, .39, .37), step(.5, hash(floor(vec2(vU.x < 90. ? vU.x : q.x, vU.y) / 1.2)))) * (.8 + .3 * noise(vW.xz * .4)); c = lit(c); c += wet(.75, texture2D(tPaveN, vW.xz / 1.9).xy - .5);`);
+    layer(strip(own.map((w) => ({ ...w, w: 17 })), 0), -17.95, `if (vU.x > 90.) { c = vec3(0.); } vec2 q = vW.xz / 1.4; c = texture2D(tPave, vW.xz / 1.9).rgb * vec3(.5, .475, .45) * (.95 + .1 * hash(floor(vW.xz / 1.9))) * (.86 + .2 * noise(vW.xz * .4)) * mix(1., .7, rain); c = lit(c); c += wet(mix(.5, 1.15, rain), texture2D(tPaveN, vW.xz / 1.9).xy - .5);`);
     layer(strip(own.map((w) => ({ ...w, w: 4.6 })), 0), -17.9, `if (vU.x > 90.) discard; float a = abs(vU.x), e = smoothstep(.05, .02, abs(a - 2.1)), j = smoothstep(.02, .008, abs(fract(vU.y / 2.4 + .5) - .5) * 2.4);
-      c = texture2D(tPave, vW.xz / 2.6).rgb * mix(vec3(.7, .34, .24), vec3(.55, .25, .18), step(.5, fract(vU.y / 4.8))) * (1. - .5 * j); c = mix(c, vec3(.85, .6, .22), e * .8); c = lit(c); c += wet(1., texture2D(tPaveN, vW.xz / 2.6).xy - .5);`); }
+      c = texture2D(tPave, vW.xz / 2.6).rgb * mix(vec3(.5, .3, .24), vec3(.44, .255, .205), step(.5, fract(vU.y / 4.8))) * mix(1., .7, rain) * (1. - .5 * j); c = mix(c, vec3(.85, .6, .22), e * .8); c = lit(c); c += wet(mix(.6, 1.25, rain), texture2D(tPaveN, vW.xz / 2.6).xy - .5);`); }
   mirror.renderOrder = -17;
   mirror.frustumCulled = false;
   mirror.layers.set(GROUND_LAYER);
@@ -792,7 +805,7 @@ export function buildCity(map: CityMap, scene: THREE.Scene): City {
   sky.frustumCulled = false;
   scene.add(sky);
   { const kerbs = buildKerbs(map.roads, street, (x, z) => !onWater(x, z), new THREE.Color(FOG), FOG_DENSITY); kerbs.traverse((o) => o.layers.set(GROUND_LAYER)); scene.add(kerbs); }
-  buildNanjing(map, scene, walls, street.trunks);
+  buildNanjing(map, scene, walls, street);
   buildLilong(scene, walls, street.lamps);
   fuse(scene);
   return { walls, sunk, street, mirror, river: buildRiver(scene) };
