@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { buildBus } from './bus';
 import { buildTram } from './nanjing';
-import { loadVehicle } from './vehicles';
+import { comesLate, loadVehicle } from './vehicles';
 import { brakeGlow, buildCar, SHAPES } from './cars';
 import { buildScooter } from './scooter';
 import { GROUND_LAYER } from './city';
@@ -131,22 +131,41 @@ function enrol(name: string, g: GLTF) {
   });
   avatars.set(name, g.scene);
 }
-const FIRST: Record<string, number> = { rider: 363, m07: 288, f02: 347 }; // kB
+/** Needed to start. Sizes in kB, for the progress bar; the two passers-by come with small pictures (`_first`) and get their own later. */
+const FIRST: Record<string, number> = { rider: 363, m07: 187, f02: 230 };
+/** Not needed for the opening view, so all this is fetched once the game can begin. */
+const LATER = [['bus', 'vehicles'], ['trolley', 'vehicles'], ['dingding', 'vehicles'], ['washing', 'city'], ['liner', 'vehicles']] as const;
+const plain = new Set<string>();
+export const laterModels = () => Promise.all(LATER.map(([file, folder]) => loadVehicle(file, 0, folder)));
 /** The moves, the rider and a few passers-by: enough to start. `restOfCast` brings the others. */
-export async function loadPeople() {
-  const [anims] = await Promise.all([fetchModel('anims', 415000), loadVehicle('bund', 823960, 'city'), loadVehicle('bus', 525000), loadVehicle('lilong', 231664, 'city'), loadVehicle('washing', 185700, 'city'), loadVehicle('dingding', 148600), loadVehicle('trolley', 297520), loadVehicle('liner', 276696), loadVehicle('scooter', 327000), loadVehicle('bike', 104000), ...Object.entries(FIRST).map(async ([n, kb]) => enrol(n, await fetchModel(n, kb * 1000)))]);
+export async function loadPeople(all = true) {
+  if (!all) for (const [file] of LATER) comesLate(file);
+  const [anims] = await Promise.all([fetchModel('anims', 415000), loadVehicle('bund', 823960, 'city'), loadVehicle('lilong', 231664, 'city'), loadVehicle('scooter', 327000), loadVehicle('bike', 104000), ...(all ? [laterModels()] : []), ...Object.entries(FIRST).map(async ([n, kb]) => {
+    const small = !all && n !== 'rider'; if (small) plain.add(n);
+    enrol(n, await fetchModel(small ? `${n}_first` : n, kb * 1000));
+  })]);
   for (const c of anims.animations) {
     clips.set(c.name, c);
     if (/walk|stroll|run/.test(c.name)) speeds.set(c.name, prepare(c));
   }
 }
+/** Swaps in the full-size pictures; everyone who wears them shares the same textures. */
+function sharpen(name: string, g: GLTF) {
+  const now = new Map<string, THREE.MeshStandardMaterial>();
+  g.scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) now.set((o.material as THREE.Material).name, o.material as THREE.MeshStandardMaterial); });
+  avatars.get(name)!.traverse((o) => {
+    if (!(o instanceof THREE.SkinnedMesh)) return;
+    const m = o.material as THREE.MeshStandardMaterial, n = now.get(m.name);
+    for (const k of ['map', 'normalMap'] as const) { const t = m[k], u = n?.[k]; if (t && u && t.image !== u.image) { t.dispose(); t.image = u.image; t.needsUpdate = true; } } // WebGL storage has a fixed size
+  });
+}
 let arrived = () => {};
 /** Resolves when everyone is here. */
 export const fullCast = new Promise<void>((ok) => { arrived = ok; });
 export async function restOfCast(each: (name: string) => void = () => {}) {
-  const queue = ['officer', ...CIVILIANS].filter((n) => !avatars.has(n));
+  const queue = [...plain, 'officer', ...CIVILIANS.filter((n) => !avatars.has(n))].filter((n) => n !== 'officer' || !avatars.has(n));
   await Promise.all([0, 1, 2].map(async () => { // three at a time leaves room for other downloads
-    for (let n = queue.shift(); n; n = queue.shift()) try { enrol(n, await fetchModel(n)); each(n); } catch (e) { console.warn(e); }
+    for (let n = queue.shift(); n; n = queue.shift()) try { const g = await fetchModel(n); if (plain.delete(n)) sharpen(n, g); else enrol(n, g); each(n); } catch (e) { console.warn(e); }
   }));
   arrived();
 }

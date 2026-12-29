@@ -3,20 +3,28 @@ import * as THREE from 'three';
 import { COLUMNS, SURFACES, SURFACE_SHEET, TILE_SIZE, tileOrigin } from './surfaces';
 
 const BASE = import.meta.env.BASE_URL;
+/** Every download with its hash, its size and, for models, its gzipped size. Written by vite.config.js; empty on the development server. */
+declare const __FILES__: Record<string, [string, number, number?]>;
+let files: typeof __FILES__ = {};
+try { files = __FILES__; } catch { /* development: plain files at plain addresses */ }
+const unzip = (data: ArrayBuffer) => new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 let report = (_: number) => {}, due = 0, got = 0;
 export const onProgress = (f: (share: number) => void) => { report = f; };
 /** Fetches a file. `size` (bytes, roughly) counts it towards the progress bar. */
 export async function grab(path: string, size = 0) {
+  const known = files[path], small = !!known?.[2] && typeof DecompressionStream !== 'undefined';
+  if (size && known) size = small ? known[2]! : known[1];
+  const url = BASE + (small ? path.replace(/glb$/, 'glz') : path) + (known ? `?v=${known[0]}` : '');
   due += size;
   for (let go = 0; ; go++) {
     let mine = 0, missing = false;
     try {
-      const r = await fetch(BASE + path, { priority: !size && path.startsWith('tex/') ? 'low' : 'auto' });
+      const r = await fetch(url, { priority: !size && path.startsWith('tex/') ? 'low' : 'auto' });
       if (!r.ok) {
         missing = r.status === 404 || r.status === 410;
         throw new Error(`${path}: ${r.status}`);
       }
-      if (!r.body || !size) return await r.arrayBuffer();
+      if (!r.body || !size) { const data = await r.arrayBuffer(); return small ? await unzip(data) : data; }
       const parts: Uint8Array[] = [], reader = r.body.getReader();
       for (;;) {
         const { done, value } = await reader.read();
@@ -25,7 +33,8 @@ export async function grab(path: string, size = 0) {
         const step = Math.min(value.length, size - mine); mine += step; got += step; report(got / due);
       }
       got += size - mine; mine = size; report(got / due);
-      return await new Blob(parts as BlobPart[]).arrayBuffer();
+      const data = await new Blob(parts as BlobPart[]).arrayBuffer();
+      return small ? await unzip(data) : data;
     } catch (e) { // a dropped connection should not end the game before it starts
       got -= mine;
       if (missing || go > 2) throw e;

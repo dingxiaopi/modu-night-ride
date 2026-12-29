@@ -22,7 +22,7 @@ import { buildRain, rain } from './rain';
 import { buildCircuit, circuit, trackPoles } from './trolley';
 import { isTouch, touchControls, type Stick } from './touch';
 import { createSound } from './sound';
-import { fullCast, avatars, LIVERIES, restOfCast, loadPeople, makeCar, makePerson, SPECS, type Act, type CarKind } from './models';
+import { fullCast, laterModels, avatars, LIVERIES, restOfCast, loadPeople, makeCar, makePerson, SPECS, type Act, type CarKind } from './models';
 import { directions, distance, type Journey } from './guide';
 import { crossing } from './river';
 import { places, elevated, interior, approaches } from './visits';
@@ -59,9 +59,11 @@ const fixedView = params.has('cam') || params.has('play');
 onProgress(f => progress('加载中', f * 70));
 const [map, sky, surfaces] = await Promise.all([
   grab('map.json', 436000).then((b) => JSON.parse(new TextDecoder().decode(b)) as CityMap),
-  panorama(), firstTextures(fixedView), loadPeople(),
+  panorama(), firstTextures(fixedView), loadPeople(fixedView),
 ]).catch(offline);
-surfaces.upgrade();
+/** Buses, trolleybuses, sightseeing trams, liners and washing. */
+const later = fixedView ? Promise.resolve() : laterModels().then(() => {});
+later.catch((e) => console.warn(e)).then(surfaces.upgrade);
 if (fixedView) await restOfCast(); // fixed views and tests want everybody in place
 
 progress('搭建城市', 70);
@@ -206,6 +208,7 @@ function placeOnRoad(c: Car, i: number) {
 /** Cars take the middle of their half of the road, scooters hug the kerb. */
 const laneOffset = (w: number, kind: CarKind) => (kind === 'ebike' ? Math.max(1, w / 2 - 0.75) : w < 6 ? 0.8 : w / 4);
 
+const OFF_MAP = -9000, waiting = (c: Car) => c.x <= OFF_MAP + 400;
 const TRAFFIC = 38, SCOOTERS = 12, BUSES = 4, TROLLEYS = 4, PEDS = 72;
 for (let i = 0; i < TRAFFIC; i++) {
   const c = spawnCar((['taxi', 'taxi', 'sedan', 'sedan', 'suv', 'ev', 'mpv', 'suv', 'm3', 'my', 'my'] as const)[i % 11], 0, 0, 0, 'ai');
@@ -230,6 +233,17 @@ for (let i = 0; tramLine().length && i < 2; i++) { const c = spawnCar('ding', 0,
 for (let i = 0; i < SCOOTERS; i++) {
   const c = spawnCar('ebike', 0, 0, 0, 'ai', i + 1);
   for (let k = 0; k < 20; k++) { const n = nodeNear(15, 260); if (n >= 0 && placeOnRoad(c, n)) break; }
+}
+
+if (!fixedView) { // until their models are here these wait off the map, or the player would run into something invisible
+  const rails = cars.filter((c) => big(c) || c.kind === 'ding');
+  rails.forEach((c, i) => Object.assign(c, { x: OFF_MAP - i * 40, z: OFF_MAP, v: 0, driver: 'none' }));
+  later.then(() => {
+    const line = tramLine(), free = line.map((_, k) => k).filter((k) => k < line.length - 2 && distMe({ x: line[k][0], z: line[k][1] }) > 120);
+    for (const [i, c] of rails.entries()) if (c.kind === 'trolley') { if (returnToWire(c)) c.driver = 'ai'; else c.x = OFF_MAP + 40 * (i + 1); }
+    for (const c of rails) if (c.kind === 'bus') for (let k = 0; k < 40; k++) { const n = nodeNear(150, 400); if (n >= 0 && placeOnRoad(c, n)) { c.driver = 'ai'; break; } }
+    rails.filter((c) => c.kind === 'ding').forEach((c, i) => { const k = free[Math.floor((i + 0.22) * free.length / 2)], a = line[k], b = line[k + 2]; if (a) Object.assign(c, { x: a[0], z: a[1], h: Math.atan2(b[0] - a[0], b[1] - a[1]), leg: k, driver: 'ai' }); });
+  }, () => {});
 }
 
 const promenade = map.walks.filter((w) => w.n === NANJING); // crowded, and people leave the middle to the trams
@@ -1714,7 +1728,7 @@ function step(dt: number) {
   if (photo || shopOpen || shiftOpen || visit >= 0) { /* the job, the police and the rider wait */ }
   else if (playing) { updatePlayer(dt); updatePortals(); updateMission(dt); updateGreeters(dt); updatePolice(dt); }
   else player.m.move(0, dt, !shot && time.value % 12 < 5 ? 'text' : 'idle'), player.m.group.position.set(player.x, 0, player.z), player.m.group.rotation.set(0, player.h, 0);
-  for (const c of cars) if (c.driver === 'ai') { if (!tube) driveAI(c, dt); } else if (c.driver === 'none') {
+  for (const c of cars) if (c.driver === 'ai') { if (!tube) driveAI(c, dt); } else if (c.driver === 'none' && !waiting(c)) {
     moveCar(c, 0, 0, true, dt);
     if (c.kind === 'ding' && distMe(c) > 120) { const k = tramNear(c.x, c.z), a = tramLine()[k], b = tramLine()[(k + 2) % tramLine().length]; Object.assign(c, { x: a[0], z: a[1], h: Math.atan2(b[0] - a[0], b[1] - a[1]), v: 0, leg: k, driver: 'ai', hp: 100 }); }
     if (c.kind === 'trolley' && distMe(c) > 170 && returnToWire(c)) { c.driver = 'ai'; c.hp = 100; }
@@ -1722,7 +1736,7 @@ function step(dt: number) {
   }
   collideCars();
   if (!tube) {
-    for (const c of cars) if (c.driver !== 'ai') ashore(c);
+    for (const c of cars) if (c.driver !== 'ai' && !waiting(c)) ashore(c);
     ashore(player); // on foot; riding, it follows the vehicle
     for (const p of peds) ashore(p);
     for (const o of officers) if (o.out) ashore(o);
